@@ -395,8 +395,9 @@ function renderClubsView() {
 }
 
 /**
- * „Auch in Bonn“ under the list: the next date of each sport the list does not hold, the rarest first.
- * It stands below the table, so it never moves a row; an entry opens the sport's dates of every kind.
+ * „Auch in Bonn“ above the list: the next date of each sport the list does not hold, the rarest first.
+ * It is written in the pass that writes the list (render), never after it, so no painted row is pushed down;
+ * an entry opens the sport's dates of every kind.
  */
 function renderAlso() {
   const box = $('also');

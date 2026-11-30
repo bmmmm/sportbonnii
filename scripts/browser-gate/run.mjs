@@ -21,7 +21,8 @@
 // month list, the arrow keys); 390 px shows
 // cards, the agenda and the subscribe panel within the screen; 820 px shows
 // cards, 1000 and 1100 px the table with at least 200 px for its titles, none
-// of them wider than the page; an <img onerror> title stays text; the .ics download
+// of them wider than the page; „Auch in Bonn“ stands above the list from the
+// first paint on, at 320 px too; an <img onerror> title stays text; the .ics download
 // carries exactly the shown dates; the stale banner appears after 48 h; the
 // club directory, the footer's „Quellen“ lands on its sources; the tabs open
 // on Enter, so the arrow keys pass the Karte without a tile; the map: no tile
@@ -941,26 +942,49 @@ try {
   await waitFor(`document.querySelectorAll('#map .map-tile').length > 0`, 'the phone map to draw its tiles', 6000);
   const phoneMap = await evaluate(`({ w: document.querySelector('#map .map').getBoundingClientRect().width, markers: document.querySelectorAll('#map .map-marker').length, overflow: document.documentElement.scrollWidth > innerWidth + 1 })`);
   check(phoneMap.w > 300 && phoneMap.markers > 0 && !phoneMap.overflow, `390 px: the map spans ${Math.round(phoneMap.w)} px, no horizontal overflow`, `phone map: ${JSON.stringify(phoneMap)}`);
-  // --- 8a. „Auch in Bonn“: under the list, the next date of each sport the list does not hold — at every width
+  // --- 8a. „Auch in Bonn“: above the list, the next date of each sport the list does not hold — at every width
   const wantAlso = alsoInBonn(events, defaultState(), ctx, applyFilters(events, defaultState(), ctx));
+  // What the first paint shows: measured in the page the moment it calls itself ready (a microtask after the first
+  // render, before the browser paints), and again once everything is in. The strip must be there from the start —
+  // one that came a frame later would push every painted row down.
+  const firstRow = `[...document.querySelectorAll('#table tbody tr, #table .card')].find((n) => n.getClientRects().length)`;
+  const placed = `({ strip: !document.getElementById('also').hidden && document.querySelectorAll('#also .also-item').length, row: Math.round((${firstRow})?.getBoundingClientRect().top * 10) / 10 + scrollY })`;
+  const probeId = (await t.send('Page.addScriptToEvaluateOnNewDocument', { source: `new MutationObserver((_, o) => {
+    if (!document.body?.classList.contains('is-ready')) return;
+    o.disconnect();
+    window.__firstPaint = ${placed};
+  }).observe(document, { attributes: true, subtree: true, attributeFilter: ['class'] });` })).identifier;
   for (const width of [320, 390, 820, 1000, 1100]) {
     await t.send('Emulation.setDeviceMetricsOverride', width < 600 ? { width, height: 844, deviceScaleFactor: 2, mobile: true } : { width, height: 900, deviceScaleFactor: 1, mobile: false });
     await open();
+    await settle();
     const strip = await evaluate(`(() => { const box = document.getElementById('also'); const w = document.documentElement.clientWidth; const items = [...box.querySelectorAll('.also-item')];
-      const list = document.getElementById('table').getBoundingClientRect();
-      return { hidden: box.hidden, title: box.querySelector('h2').textContent, labelled: box.getAttribute('aria-labelledby') === box.querySelector('h2').id, sports: items.map((a) => a.dataset.sport),
+      const row = box.querySelector('.also-list'); const list = document.getElementById('view-tabelle').getBoundingClientRect(); const r = box.getBoundingClientRect();
+      const before = (a, b) => Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+      const tops = new Set(items.map((a) => Math.round(a.getBoundingClientRect().top)));
+      return { hidden: box.hidden, tag: box.localName, live: box.closest('[aria-live], [role=status]') !== null || box.querySelector('[aria-live], [role=status]') !== null,
+        title: box.querySelector('h2').textContent, labelled: box.getAttribute('aria-labelledby') === box.querySelector('h2').id, sports: items.map((a) => a.dataset.sport),
         texts: items.map((a) => [...a.children].map((c) => c.textContent)), coloured: items.every((a) => a.style.getPropertyValue('--sport') !== ''), links: items.every((a) => a.tabIndex === 0 && a.getAttribute('href').startsWith('#sport=')),
-        out: items.filter((a) => { const r = a.getBoundingClientRect(); return r.left < -1 || r.right > w + 1 || a.scrollWidth > a.clientWidth + 1; }).length,
-        below: box.getBoundingClientRect().top >= list.bottom - 1, overflow: document.documentElement.scrollWidth > document.documentElement.clientWidth + 1 }; })()`);
+        // An entry's own text never spills out of it; the entries stand within the screen, or — one row on a phone — within the row that scrolls.
+        spilt: items.filter((a) => a.scrollWidth > a.clientWidth + 1 || a.scrollHeight > a.clientHeight + 1).length,
+        out: items.filter((a) => { const q = a.getBoundingClientRect(); return q.left < -1 || q.right > w + 1; }).length,
+        rows: tops.size, scrolls: row.scrollWidth > row.clientWidth + 1, firstIn: items[0].getBoundingClientRect().left >= 0 && items[0].getBoundingClientRect().right <= w + 1,
+        order: before(document.getElementById('filters') ?? document.querySelector('.filters'), box) && before(document.getElementById('result'), box) && before(box, document.getElementById('table')),
+        above: r.bottom <= list.top + 1 && r.top >= document.querySelector('.view-bar').getBoundingClientRect().bottom - 1, height: Math.round(r.height),
+        overflow: document.documentElement.scrollWidth > document.documentElement.clientWidth + 1,
+        first: window.__firstPaint, now: ${placed} }; })()`);
     const first = wantAlso[0];
-    check(!strip.hidden && strip.title === 'Auch in Bonn' && strip.labelled && strip.sports.join() === wantAlso.map((x) => x.sport).join() && strip.sports.length > 0 && strip.coloured && strip.links
+    const phone = width <= 640;
+    check(!strip.hidden && strip.tag === 'aside' && !strip.live && strip.title === 'Auch in Bonn' && strip.labelled && strip.sports.join() === wantAlso.map((x) => x.sport).join() && strip.sports.length > 0 && strip.coloured && strip.links
       && strip.texts[0][0] === ctx.sportsById.get(first.sport).label && strip.texts[0][1] === first.event.title && strip.texts[0][2].includes(ctx.clubsById.get(first.event.club)?.name ?? '')
-      && strip.out === 0 && strip.below && !strip.overflow,
-    `${width} px: „Auch in Bonn“ names ${strip.sports.length} sports under the list (${strip.sports.join(', ')}), rarest first, within the screen`, `${width} px also: ${JSON.stringify(strip)}`);
+      && strip.spilt === 0 && (phone ? strip.rows === 1 && strip.firstIn : strip.out === 0 && !strip.scrolls) && strip.order && strip.above && !strip.overflow,
+    `${width} px: „Auch in Bonn“ names ${strip.sports.length} sports (${strip.sports.join(', ')}) above the list and after the count, rarest first, ${phone ? `one row${strip.scrolls ? ' that scrolls in itself' : ''}` : `${strip.rows} row(s) within the screen`}, ${strip.height} px high, the page not wider than the screen`, `${width} px also: ${JSON.stringify(strip)}`);
+    check(strip.first && strip.first.strip === wantAlso.length && strip.now.strip === wantAlso.length && Math.abs(strip.first.row - strip.now.row) <= 0.5,
+      `${width} px: the strip is in the first paint, and the first row stays where that paint put it (${strip.now.row} px)`, `${width} px first paint: ${JSON.stringify({ first: strip.first, now: strip.now })}`);
   }
+  await t.send('Page.removeScriptToEvaluateOnNewDocument', { identifier: probeId });
   await t.send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false });
   await open();
-  // The strip is below the list and comes with the first render: no row moves when it appears.
   await evaluate(`document.querySelector('#also .also-item').focus(), true`);
   const alsoFocus = await evaluate(`document.activeElement?.dataset?.sport ?? null`);
   await clickAt(`document.querySelector('#also .also-item')`);

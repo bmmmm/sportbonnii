@@ -224,7 +224,8 @@ store index — run installs unsandboxed.
   for two animation frames; a wait that runs out is a FAIL. It writes
   synthetic dates and a shared venue into its scratch copy for paging and the
   fan-out, holds `data/meta.json` back once to measure the page before its
-  first render, and checks the layout at 390, 820, 1000 and 1100 px.
+  first render, and checks the layout at 390, 820, 1000 and 1100 px
+  („Auch in Bonn“ also at 320 px).
   tests.yml's job `deploy-actions` fails on Dependabot's pull request for
   the three Pages actions (group `deploy` in `.github/dependabot.yml`): no
   check runs them, so the fleet's automerge leaves that one for a review.
@@ -374,8 +375,8 @@ store index — run installs unsandboxed.
   1.6 MB, before the variants). The smoke gate holds a fetched
   `site/data/ics` to exactly that set, each file to a valid calendar with
   its view's event ids, and the offered ones to the non-empty ones.
-- „Auch in Bonn“ (`alsoInBonn`, the `#also` strip under the table view's
-  list): the next date of each sport the list does not hold, the sport with
+- „Auch in Bonn“ (`alsoInBonn`, the `#also` strip above the table view's
+  list, between the view bar and the sheet): the next date of each sport the list does not hold, the sport with
   the fewest upcoming dates first, at most `ALSO_MAX` (6) — the league
   sports never fill it. The next date is one that starts today or later; a
   running one (a season, a course that began weeks ago) only when the sport
@@ -387,8 +388,16 @@ store index — run installs unsandboxed.
   link opens both sports. No strip while a sport, a club or a search is
   chosen, nor when nothing is missing. An entry is a link to the sport's
   dates with kind, side and range lifted; the strip goes with the click, so
-  the count takes the focus. It stands below the list and so never moves a
-  row.
+  the count takes the focus. It stands above the list so that the unusual
+  sports are seen, and must not make the page jump: `render` writes it in
+  the pass that writes the list (never a frame later — the gate measures the
+  first row at the first paint and again afterwards, at 320, 390, 820, 1000
+  and 1100 px), and every line of an entry is one line cut with an ellipsis,
+  so its height does not depend on the titles. Up to 640 px the entries are
+  one row that scrolls inside the strip, like the sport chips; above that a
+  grid within the page (one row from 1000 px). In reading and tab order it
+  follows the filters and the count and precedes the list; it is a labelled
+  `aside` and no live region (the count announces a filter change).
 - A club's whole calendar is always one click away: every club link
   (directory, table, calendar, map panel) opens it unfiltered
   (`art=alle&ort=alle&alter=alle&zeit=alle`, no sport or search), and an empty view —
