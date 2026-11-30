@@ -6,9 +6,10 @@
 #   scripts/refresh-fallback.sh            refresh, test, commit, push
 #   scripts/refresh-fallback.sh --dry-run  refresh and test, leave the result uncommitted
 #
-# Nothing new at the sources: nothing is written, committed or pushed. It never
-# forces a push and never merges: a main that has moved apart from a remote
-# stops it with a message.
+# A second run on one day with nothing new at the sources writes, commits and
+# pushes nothing; the first moves at least the day the copies were confirmed.
+# It never forces a push and never merges: a main that has moved apart from a
+# remote stops it with a message.
 set -eu
 
 dry=0

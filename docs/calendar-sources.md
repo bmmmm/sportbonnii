@@ -65,7 +65,8 @@ a clean checkout of main:
 scripts/refresh-fallback.sh
 ```
 
-It commits and pushes only when a date changed or the copy is a week old.
+Each day's first run commits and pushes: the day the copy was confirmed,
+and the copy itself only when a date changed.
 
 A new team id means a new first copy: `pnpm run fallback <owner>/<source>`.
 

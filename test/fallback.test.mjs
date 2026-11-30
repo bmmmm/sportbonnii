@@ -132,7 +132,7 @@ test('pnpm run fallback: the answer becomes the copy and the day goes into the r
   assert.deepEqual(await readdir(join(reg, 'fallback', 'tt-test')), ['spiele.ics']);
 });
 
-test('pnpm run fallback: the same dates under new ids leave a young copy alone â€” a refresh without news is no diff', async () => {
+test('pnpm run fallback: the same dates under new ids leave the file alone and move only the day', async () => {
   const feed = await fixture('ical/edge-cases.ics');
   const net = (body) => createNet({ fetchImpl: answering({ [FEED]: () => new Response(body) }), lookupImpl: async () => [{ address: '93.184.216.34', family: 4 }], sleep: async () => {}, minGapMs: 0 });
   const reg = await tempRegistry({});
@@ -145,11 +145,13 @@ test('pnpm run fallback: the same dates under new ids leave a young copy alone â
   assert.notEqual(reissued, feed);
   assert.deepEqual((await takeFallbacks({ ...at('2026-10-20'), net: net(reissued) })).map((d) => d.written), [false]);
   assert.equal(await copy(), feed);
-  assert.equal(await day(), '2026-10-14');
-  // A week on, the copy is taken again: the day beside the source follows.
-  assert.deepEqual((await takeFallbacks({ ...at('2026-10-21'), net: net(reissued) })).map((d) => d.written), [true]);
-  assert.equal(await copy(), reissued);
-  assert.equal(await day(), '2026-10-21');
+  assert.equal(await day(), '2026-10-20', 'the day is the one the copy last agreed with its source');
+  // The same day again: nothing at all to commit.
+  const club = () => readFile(join(reg, 'clubs', 'tt-test.json'), 'utf8');
+  const before = await club();
+  assert.deepEqual((await takeFallbacks({ ...at('2026-10-20'), net: net(reissued) })).map((d) => d.written), [false]);
+  assert.equal(await club(), before);
+  assert.equal(await copy(), feed);
   // A date that moved is news on any day.
   const moved = reissued.replace(/^SUMMARY:(.*)$/m, 'SUMMARY:$1 (verlegt)');
   assert.notEqual(moved, reissued);
