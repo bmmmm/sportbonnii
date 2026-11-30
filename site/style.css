@@ -621,7 +621,7 @@ a.title:hover { text-decoration: underline; text-decoration-color: var(--ink-3);
   font-size: 1.4rem; font-weight: 800; font-stretch: 72%; line-height: 1.2;
 }
 .club-group-count { margin-left: auto; color: var(--ink-2); font-size: 0.86rem; font-weight: 500; font-stretch: 100%; }
-.club-groups { display: grid; grid-template-columns: repeat(auto-fill, minmax(17.5rem, 1fr)); gap: 28px 18px; align-items: start; }
+.club-groups { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(17.5rem, 100%), 1fr)); gap: 28px 18px; align-items: start; }
 .club-stack { display: grid; gap: 10px; }
 .club {
   --sport: var(--ink-3);

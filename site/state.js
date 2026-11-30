@@ -33,6 +33,17 @@ const decode = (v) => {
   }
 };
 
+/**
+ * A search as the state keeps it: no blanks around it (blanks alone search for nothing, so they are no
+ * filter either) and at most MAX_QUERY characters — whole ones, never half an emoji.
+ */
+export function clipQuery(value) {
+  return [...String(value ?? '').trim()].slice(0, MAX_QUERY).join('').trim();
+}
+
+/** "#main", "#quellen": a fragment without "=" names a place on the page and says nothing about the view. */
+export const isAnchor = (hash) => /^#[^=&]+$/.test(String(hash ?? ''));
+
 /** Hash → state. `known` = { sportIds: Set, clubIds: Set } (omit to skip the id check). */
 export function parseHash(hash, known = {}) {
   const state = defaultState();
@@ -52,7 +63,7 @@ export function parseHash(hash, known = {}) {
       else if (ids.length) state.art = [...new Set(ids)];
     } else if (key === 'ort' && ORTE.includes(value)) state.ort = value;
     else if (key === 'verein' && value && (!known.clubIds || known.clubIds.has(value))) state.verein = value;
-    else if (key === 'q') state.q = value.slice(0, MAX_QUERY);
+    else if (key === 'q') state.q = clipQuery(value);
     else if (key === 'zeit' && RANGES.includes(value)) state.zeit = value;
     else if (key === 'monat' && MONTH.test(value)) state.monat = value;
   }

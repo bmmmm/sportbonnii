@@ -24,6 +24,15 @@ export function el(tag, className, text) {
   return node;
 }
 
+/** The host of an address, or '' for one that is none — a date must never fail to render over its link. */
+function hostOf(url) {
+  try {
+    return new URL(url).host;
+  } catch {
+    return '';
+  }
+}
+
 const collator = new Intl.Collator('de', { sensitivity: 'base', numeric: true });
 // A badge for matches and trainings; an event is the plain case and carries none.
 const KIND_BADGE = new Map(KINDS.filter((k) => k.id !== 'veranstaltung').map((k) => [k.id, k.short]));
@@ -75,7 +84,8 @@ function titleNode(e, detail = null) {
     a.href = e.url;
     a.rel = 'noopener';
     a.append(text, el('span', 'ext', '\u00a0↗'));
-    a.title = `Zur Quelle: ${new URL(e.url).host}`;
+    const host = hostOf(e.url);
+    if (host) a.title = `Zur Quelle: ${host}`;
     wrap.append(a);
   } else {
     const span = el('span', 'title');
@@ -100,7 +110,7 @@ export function sportPills(e, ctx) {
     const pill = el('span', 'sport-pill');
     pill.style.setProperty('--sport', s?.colour ?? '#787878');
     pill.append(el('span', 'emoji', s?.emoji ?? '🏅'));
-    pill.append(el('span', 'label', s?.label ?? id));
+    pill.append(el('span', null, s?.label ?? id));
     pill.title = s?.label ?? id;
     box.append(pill);
   }
@@ -390,7 +400,7 @@ export function renderTable(container, events, opts) {
     return;
   }
   st.sorted = sortEvents(events, sort, ctx);
-  st.dateOrder = sort.key === 'datum' ? st.sorted : sortEvents(events, { key: 'datum', dir: 1 }, ctx);
+  st.dateOrder = sort.key === 'datum' && sort.dir === 1 ? st.sorted : sortEvents(events, { key: 'datum', dir: 1 }, ctx);
 
   // A column nobody fills only costs width.
   st.withPlace = st.sorted.slice(0, limit).some((e) => placeText(e, ctx));

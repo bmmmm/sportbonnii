@@ -40,7 +40,7 @@ const ADDRESS_MODULE = 'state.js';
 const STORAGE_MODULE = 'store.js';
 const CSP = {
   'index.html': [
-    ['default-src', "'none'"], ['script-src', "'self'"], ['style-src', "'self'"], ['font-src', "'self'"], ['img-src', "'self' data: https://tile.openstreetmap.org"],
+    ['default-src', "'none'"], ['script-src', "'self'"], ['style-src', "'self'"], ['font-src', "'self'"], ['img-src', "'self' https://tile.openstreetmap.org"],
     ['connect-src', "'self'"], ['base-uri', "'none'"], ['form-action', "'none'"],
   ],
   '404.html': [['default-src', "'none'"], ['style-src', "'self'"], ['font-src', "'self'"], ['img-src', "'self'"], ['base-uri', "'none'"], ['form-action', "'none'"]],

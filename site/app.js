@@ -2,7 +2,7 @@
 // in the address hash by state.js; the visitor's filter choices also in store.js),
 // renders the views. DOM via createElement / textContent only.
 import { loadData } from './data.js';
-import { parseHash, formatHash, writeAddress, applyFilters, chipCounts, kindCounts, defaultState, fold, subscription, MAX_QUERY } from './state.js';
+import { parseHash, formatHash, writeAddress, applyFilters, chipCounts, kindCounts, defaultState, fold, subscription, clipQuery, isAnchor } from './state.js';
 import { loadChoices, remember } from './store.js';
 import { berlinToday, formatCheckedAt, monthOf, addDays, formatMonth } from './dates.js';
 import { renderTable, extendTable, setDetail, focusRow, el, PAGE } from './table.js';
@@ -30,7 +30,7 @@ function known() {
 /** Apply a change, mirror it in the address bar (`push`: as a new history entry), render. */
 function update(patch, { push = false } = {}) {
   const next = { ...state, ...patch };
-  next.q = next.q.slice(0, MAX_QUERY); // the hash keeps no more, so neither may the view
+  next.q = clipQuery(next.q); // the hash keeps no more, so neither may the view
   if (patch.sport || patch.art || patch.ort || patch.verein !== undefined || patch.q !== undefined || patch.zeit) ui.limit = PAGE;
   if (patch.monat !== undefined && patch.monat !== state.monat) ui.day = null;
   state = next;
@@ -551,7 +551,16 @@ function bind() {
     window.scrollTo(0, 0);
   });
 
+  // „Zum Inhalt springen“ moves the focus and nothing else: followed as a link, "#main" would be read as
+  // an address without filters and the visitor's choices would be gone.
+  document.querySelector('.skip').addEventListener('click', (e) => {
+    e.preventDefault();
+    $('main').scrollIntoView();
+    $('main').focus({ preventScroll: true });
+  });
+
   window.addEventListener('hashchange', () => {
+    if (isAnchor(location.hash)) return; // a typed "#main" or "#quellen" names a place, not a view
     const next = parseHash(location.hash, known());
     if (formatHash(next) === formatHash(state)) return;
     state = next;
