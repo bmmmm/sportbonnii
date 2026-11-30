@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs';
 import { cp, mkdtemp, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { parseIssueForm, slugify, validate, quoted, renderComment, publishableFiles, FIELDS } from '../.github/scripts/club-intake.mjs';
+import { parseIssueForm, slugify, validate, quoted, renderComment, publishableFiles, answerWithoutPr, FIELDS, MAX_COMMENT, CHECK_FAILED } from '../.github/scripts/club-intake.mjs';
 import { loadRegistry, canonicalJson, REGISTRY_DIR } from '../pipeline/registry.mjs';
 import { renderOverview } from '../pipeline/overview.mjs';
 
@@ -281,6 +281,76 @@ test('the issue form offers exactly the taxonomy and the four districts', () => 
   assert.deepEqual(options('district'), ['Weiß nicht', 'Bonn', 'Bad Godesberg', 'Beuel', 'Hardtberg']);
   for (const label of Object.values(FIELDS)) assert.ok(form.includes(`label: ${label}`) || form.includes(`label: "${label}"`), `form label ${label}`);
   assert.match(form, /labels: \[verein-vorschlag\]/);
+});
+
+test('a detected address is held to the rules of a typed one: https, no credentials, no internal host', async () => {
+  const found = (url) => async () => ({ ok: true, type: 'ical', url, note: 'linked iCal export' });
+  const run = (url) => validate({ body: fx('new-club.md'), number: 20, detect: found(url) });
+  const fine = await run('https://calendar.google.com/calendar/ical/abc%40group.calendar.google.com/public/basic.ics');
+  assert.equal(fine.ok, true);
+  assert.equal(fine.club.sources[0].url, 'https://calendar.google.com/calendar/ical/abc%40group.calendar.google.com/public/basic.ics');
+  for (const [url, problem] of [
+    ['http://www.tv-kessenich.de/a.ics', /erkannte Kalender-Adresse muss eine vollständige Adresse sein/],
+    ['https://user:secret@www.tv-kessenich.de/a.ics', /erkannte Kalender-Adresse darf keine Zugangsdaten/],
+    ['https://www.tv-kessenich.de/a b.ics', /erkannte Kalender-Adresse enthält Leerzeichen/],
+    ['https://127.0.0.1/a.ics', /internes Netz/],
+    ['https://intranet.local/a.ics', /internes Netz/],
+    [undefined, /erkannte Kalender-Adresse muss eine vollständige Adresse sein/],
+  ]) {
+    const r = await run(url);
+    assert.equal(r.ok, false, String(url));
+    assert.equal(r.files, null);
+    assert.match(r.problems.join('\n'), problem);
+  }
+});
+
+test('a name mixing scripts is refused in the form\'s own words', async () => {
+  const r = await validate({ body: fx('new-club.md').replace('Turnverein Kessenich', 'Turnverein Kessenicһ'), number: 21, detect: icsFound });
+  assert.equal(r.ok, false);
+  assert.match(r.problems.join('\n'), /mischt lateinische mit kyrillischen/);
+});
+
+test('a long list of problems stays a comment GitHub accepts', () => {
+  const problems = Array.from({ length: 400 }, (_, i) => `Unbekannte Sportart „${'x'.repeat(900)}${i}".`);
+  const comment = renderComment({ ok: false, problems });
+  assert.ok(comment.length < 8000, `${comment.length} characters`);
+  assert.match(comment, /… und 388 weitere Punkte\./);
+  assert.match(renderComment({ ok: false, problems: problems.slice(0, 13) }), /… und 1 weiterer Punkt\./);
+  assert.doesNotMatch(renderComment({ ok: false, problems: ['a', 'b'] }), /weitere/);
+  assert.equal(renderComment({ ok: true, club: { name: 'x'.repeat(MAX_COMMENT) } }), CHECK_FAILED);
+});
+
+test('no pull request: needs-info closes the one an earlier version opened; a broken check still answers', async () => {
+  const record = (prs) => {
+    const calls = [];
+    return { calls, call: async (args, input) => { calls.push({ args, input }); return args[0] === 'pr' && args[1] === 'list' ? JSON.stringify(prs) : ''; } };
+  };
+  const open = record([{ number: 44 }]);
+  assert.equal(await answerWithoutPr({ ok: false, number: 7, comment: 'fehlt noch etwas' }, { repo: 'o/r', call: open.call }), 'needs-info');
+  assert.deepEqual(open.calls.map((c) => c.args.slice(0, 3).join(' ')), ['issue comment 7', 'issue edit 7', 'pr list --repo', 'pr close 44']);
+  assert.deepEqual(open.calls[2].args.slice(4, 6), ['--head', 'intake/issue-7']);
+  assert.equal(open.calls[0].input, 'fehlt noch etwas');
+  const none = record([]);
+  await answerWithoutPr({ ok: false, number: 7, comment: 'x' }, { repo: 'o/r', call: none.call });
+  assert.equal(none.calls.some((c) => c.args[1] === 'close'), false);
+  // The listing failing costs the tidy-up, not the answer.
+  const down = [];
+  const failing = async (args) => { down.push(args); if (args[0] === 'pr') throw new Error('HTTP 502'); return ''; };
+  assert.equal(await answerWithoutPr({ ok: false, number: 7, comment: 'x' }, { repo: 'o/r', call: failing }), 'needs-info');
+  assert.equal(down.length, 3);
+  const broken = record([]);
+  assert.equal(await answerWithoutPr({ failed: true, number: 7 }, { repo: 'o/r', call: broken.call }), 'failed');
+  assert.deepEqual(broken.calls.map((c) => [c.args.slice(0, 3).join(' '), c.input]), [['issue comment 7', CHECK_FAILED]], 'no label: there is nothing for the author to fix');
+  await assert.rejects(answerWithoutPr({ failed: true, number: NaN }, { repo: 'o/r', call: broken.call }), /issue number missing/);
+});
+
+test('the workflow answers after a validate step that broke, and only the publish step holds the token', () => {
+  const wf = readFileSync(new URL('../.github/workflows/club-intake.yml', import.meta.url), 'utf8');
+  const [validateStep, publishStep] = wf.split('- name: ').slice(1);
+  assert.match(validateStep, /^ {8}timeout-minutes: 3$/m);
+  assert.match(publishStep, /^ {8}if: \$\{\{ !cancelled\(\) \}\}$/m);
+  assert.match(publishStep, /ISSUE_NUMBER: \$\{\{ github\.event\.issue\.number \}\}/);
+  assert.doesNotMatch(publishStep, /ISSUE_BODY/);
 });
 
 test('the workflow keeps user text out of run lines and the token out of validate', () => {
