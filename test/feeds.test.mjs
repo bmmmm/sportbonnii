@@ -6,7 +6,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { applyFilters, defaultState, subscription, feedFile, feedState, feedEvents, feedOffered, feedVariants, feedName, feedTitle, FEED_AGES, FEED_CUTS } from '../site/state.js';
-import { serializeFeed } from '../site/ics.js';
+import ICAL from 'ical.js';
+import { serializeFeed, escapeText, PRODID } from '../site/ics.js';
 import { AGE_IDS } from '../site/kinds.js';
 import { SLUG } from '../pipeline/registry.mjs';
 import { FEED_OPTS } from './helpers/feed-opts.mjs';
@@ -139,4 +140,44 @@ test('an event has one UID and one body in every variant; no variant carries a r
     for (const [uid, b] of body(text)) assert.equal(b, all.get(uid), `${feedFile(v)} ${uid}`);
     assert.deepEqual([...new Set(text.match(/DTSTAMP:\S+/g) ?? [])].filter((x) => x !== `DTSTAMP:${FEED_OPTS.windowFrom.replace(/-/g, '')}T000000Z`), [], feedFile(v));
   }
+});
+
+test('an empty feed is a calendar like a full one: every variant without a date parses, with the header of its full form', () => {
+  const header = (text) => text.slice(0, text.search(/BEGIN:V(?:EVENT|TIMEZONE)\r\n/));
+  const octets = (line) => new TextEncoder().encode(line).length;
+  // A date that every variant's full form can carry: the header must not depend on which dates follow it.
+  const some = events.slice(0, 3);
+  const zones = new Set();
+  for (const v of variants) {
+    const file = feedFile(v);
+    const opts = { ...FEED_OPTS, name: feedName(v, ctx) };
+    const empty = serializeFeed([], opts);
+    const full = serializeFeed(some, opts);
+    assert.equal(header(empty), header(full), `${file}: the same calendar properties with and without dates`);
+    assert.ok(empty.startsWith(`BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:${PRODID}\r\nCALSCALE:GREGORIAN\r\n`) && empty.endsWith('END:VCALENDAR\r\n'), file);
+    assert.ok(!/(?<!\r)\n|\r(?!\n)/.test(empty), `${file}: CRLF line ends only`);
+    const lines = empty.split('\r\n');
+    assert.equal(lines.pop(), '', file);
+    assert.ok(lines.every((line) => line !== '' && octets(line) <= 75), `${file}: no line over 75 octets, none empty`);
+    // ical.js reads it without complaint: no date, the name the full form has, and a body that is a component
+    // (RFC 5545 §3.6: properties alone are no iCalendar object).
+    const cal = new ICAL.Component(ICAL.parse(empty));
+    assert.equal(cal.name, 'vcalendar');
+    assert.equal(cal.getAllSubcomponents('vevent').length, 0, file);
+    assert.ok(cal.getAllSubcomponents().length >= 1, `${file}: at least one component`);
+    assert.deepEqual(['version', 'prodid', 'calscale', 'method'].map((k) => cal.getFirstPropertyValue(k)), ['2.0', PRODID, 'GREGORIAN', 'PUBLISH'], file);
+    // (ical.js hands an X- property back as written, escapes included.)
+    assert.equal(cal.getFirstPropertyValue('x-wr-calname'), escapeText(feedName(v, ctx)), file);
+    assert.equal(cal.getFirstPropertyValue('x-wr-calname'), new ICAL.Component(ICAL.parse(full)).getFirstPropertyValue('x-wr-calname'), file);
+    zones.add(empty.slice(header(empty).length));
+  }
+  // The body is the same in every empty feed: the zone the header names, readable as one.
+  assert.equal(zones.size, 1);
+  const cal = new ICAL.Component(ICAL.parse(serializeFeed([], FEED_OPTS)));
+  const zone = new ICAL.Timezone(cal.getFirstSubcomponent('vtimezone'));
+  assert.equal(zone.tzid, cal.getFirstPropertyValue('x-wr-timezone'));
+  const offset = (iso) => zone.utcOffset(ICAL.Time.fromString(iso)) / 3600;
+  assert.deepEqual([offset('2026-07-01T12:00:00'), offset('2026-12-01T12:00:00'), offset('2027-03-28T03:30:00'), offset('2027-10-31T03:30:00')], [2, 1, 2, 1]);
+  // A feed with dates is untouched: no zone, the bytes it had.
+  assert.ok(!serializeFeed(some, FEED_OPTS).includes('VTIMEZONE'));
 });

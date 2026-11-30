@@ -355,7 +355,11 @@ store index — run installs unsandboxed.
   and the page share `feedFile` (the name), `feedEvents` (the dates:
   `applyFilters` on the variant's state, past dates of the window included)
   and `feedOffered`. Every variant is written on every run (`writeFeeds` in
-  run.mjs) — one without a date as an empty, valid calendar —, because an
+  run.mjs) — one without a date as an empty, valid calendar: the header of
+  its full form and, since RFC 5545 §3.6 wants at least one component, the
+  VTIMEZONE of Europe/Berlin as its body (`EMPTY_BODY` in `site/ics.js`; a
+  feed with dates has none and keeps its bytes; ical.js reads every empty
+  variant, test-pinned — no calendar app was tried) —, because an
   address is subscribed to for good: when a variant's dates run out, the
   subscriber's calendar empties instead of failing on a 404. The plain feeds
   (`alle.ics`, `sport-…`, `verein-…`) keep every date, youth and away games
@@ -375,8 +379,9 @@ store index — run installs unsandboxed.
   gained a CATEGORIES entry („Jugend" and its classes) — once, and accepted
   (test-pinned: a date without a class has the bytes it had). A client that
   shows or filters by category sees it; nothing is added or removed.
-  Measured 2026-11-30: 2288 files, 11.9 MB, 1832 of them empty calendars
-  (475 files, 11.4 MB while empty variants were left out; 52 plain ones,
+  Measured 2026-11-30: 2288 files, 12.5 MB, 1832 of them empty calendars
+  (the 12.5 MB reckoned from that run: 11.9 MB written plus 344 bytes of
+  zone in each empty one; 475 files, 11.4 MB while empty variants were left out; 52 plain ones,
   1.6 MB, before the variants). The smoke gate holds a fetched
   `site/data/ics` to exactly that set, each file to a valid calendar with
   its view's event ids, and the offered ones to the non-empty ones.

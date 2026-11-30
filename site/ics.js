@@ -94,8 +94,22 @@ export function veventLines(ev, { dtstamp, labels = {}, clubNames = {} }) {
 }
 
 /**
+ * The body of a feed without a date. RFC 5545 §3.6 gives a calendar its properties and „one or more calendar
+ * components“ (icalbody = calprops component): properties alone are no iCalendar object, and a subscribed
+ * address whose dates ran out must stay one. So the empty feed carries the one component that is no date — the
+ * zone its header names. A feed with dates needs none (its times are UTC) and keeps its bytes.
+ */
+const EMPTY_BODY = [
+  'BEGIN:VTIMEZONE', 'TZID:Europe/Berlin',
+  'BEGIN:DAYLIGHT', 'DTSTART:19810329T020000', 'TZOFFSETFROM:+0100', 'TZOFFSETTO:+0200', 'TZNAME:CEST', 'RRULE:FREQ=YEARLY;BYMONTH=3;BYDAY=-1SU', 'END:DAYLIGHT',
+  'BEGIN:STANDARD', 'DTSTART:19961027T030000', 'TZOFFSETFROM:+0200', 'TZOFFSETTO:+0100', 'TZNAME:CET', 'RRULE:FREQ=YEARLY;BYMONTH=10;BYDAY=-1SU', 'END:STANDARD',
+  'END:VTIMEZONE',
+];
+
+/**
  * A whole feed. opts: { name (X-WR-CALNAME), windowFrom ('YYYY-MM-DD', the
- * DTSTAMP of every event), labels, clubNames }.
+ * DTSTAMP of every event), labels, clubNames }. The header is the same with
+ * and without dates; without any the body is EMPTY_BODY.
  */
 export function serializeFeed(events, { name, windowFrom, labels, clubNames }) {
   const dtstamp = `${windowFrom.replace(/-/g, '')}T000000Z`;
@@ -109,7 +123,7 @@ export function serializeFeed(events, { name, windowFrom, labels, clubNames }) {
     'X-WR-TIMEZONE:Europe/Berlin',
     'REFRESH-INTERVAL;VALUE=DURATION:PT6H',
     'X-PUBLISHED-TTL:PT6H',
-    ...events.flatMap((ev) => veventLines(ev, { dtstamp, labels, clubNames })),
+    ...(events.length ? events.flatMap((ev) => veventLines(ev, { dtstamp, labels, clubNames })) : EMPTY_BODY),
     'END:VCALENDAR',
   ];
   return lines.map(foldLine).join('\r\n') + '\r\n';
