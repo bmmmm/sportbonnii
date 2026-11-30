@@ -45,7 +45,9 @@ store index — run installs unsandboxed.
   / 10 MB / 5 redirects. A robots.txt rule is walked piece by piece
   (`ruleMatches`), never compiled to a pattern. Every answer
   carries `etag`/`lastModified`; `get(url, { ifNoneMatch, ifModifiedSince })`
-  is conditional and resolves to `{ notModified: true }` on 304.
+  is conditional and resolves to `{ notModified: true }` on 304. A 429's
+  error names the server's limit policy (`limitNote`: no remaining quota, no
+  wait, no partition key — the text is the same on every run).
 - `pipeline/text.mjs` — entities, `htmlToText`, and the one way foreign markup
   is read: `tagsOf` / `elementsOf` / `stripTags`, each one pass over the text.
   No pattern may span a page or a description (`<meta[^>]+…` is quadratic on
@@ -139,7 +141,8 @@ store index — run installs unsandboxed.
   fragment without `=` names a place, so the skip link moves the focus and
   never touches the address), `store.js` (kept filter
   choices), `dates.js`, `table.js` (rows, cards — cards below 1000 px, the
-  columns tighten up to 1180 px —, a detail opened in place by `setDetail`
+  columns tighten up to 1180 px; only the form CSS shows is built, the other
+  when the window crosses the breakpoint or the page is printed —, a detail opened in place by `setDetail`
   with a one-event .ics; „Weitere" appends via `extendTable`, nothing shown
   is rebuilt; a venue place opens the Karte), `calendar.js` (calqrii's `monthGrid`),
   `clubs.js`, `ics.js` (feed writer shared with the pipeline), `kinds.js`
@@ -162,6 +165,9 @@ store index — run installs unsandboxed.
   synthetic dates and a shared venue into its scratch copy for paging and the
   fan-out, holds `data/meta.json` back once to measure the page before its
   first render, and checks the layout at 390, 820, 1000 and 1100 px.
+  tests.yml's job `deploy-actions` fails on Dependabot's pull request for
+  the three Pages actions (group `deploy` in `.github/dependabot.yml`): no
+  check runs them, so the fleet's automerge leaves that one for a review.
   `scripts/browser-gate/cdp.mjs` — the CDP client: a call rejects when the
   connection ends or after 30 s, never hangs. `.forgejo/workflows/ci.yml`
   runs test and smoke only (its runner image has no Chrome).
@@ -189,6 +195,9 @@ store index — run installs unsandboxed.
   good state back from the live site, so a failing source keeps its dates.
   The read-back is tried three times; only a 404 counts as a first deploy,
   any other failure is named in the summary and the run goes on as one.
+  The Pages CDN keeps a file for ten minutes and ignores a query (measured
+  2026-11-30: a never-seen `?t=…` is a cache hit), so no cache-buster: a run
+  within ten minutes of a deploy may start from the state before it.
 - Output is deterministic: events.json, status.json and the ICS feeds carry
   no run timestamp (DTSTAMP = window start); meta.json is the only file with
   one. status.json's `changed`, `etag` and `lastModified` describe the source,
