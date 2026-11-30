@@ -346,7 +346,7 @@ test('filter: youth is out by default, in as a group, and each class alone', () 
   assert.deepEqual(titles(applyFilters(events, every({ alter: 'jugend', klasse: ['u19', 'u13'] }), ctx)), ['U16/U18 Heimturnier', 'Jugendturnier U12'], 'any of the chosen classes');
   assert.deepEqual(titles(applyFilters(events, every({ alter: 'jugend', klasse: ['nachwuchs'] }), ctx)), ['Trainingslager Jugend', 'Weihnachtsfeier der Jugend']);
   assert.deepEqual(applyFilters(events, every({ alter: 'jugend', klasse: ['u7'] }), ctx), []);
-  // The opening view: this week's home games — the two youth games of that week are not in it.
+  // The opening view: the next seven days' home games — the two youth games of those days are not in it.
   const week = (o) => titles(applyFilters(events, state(o), ctx));
   assert.deepEqual(week({ alter: 'jugend' }), ['B-Junioren Kreisliga: BSV Roleber – SV Beuel 06', 'U16/U18 Heimturnier']);
   assert.equal(week({}).length + 2, week({ alter: 'alle' }).length);

@@ -20,8 +20,8 @@ view, once it is opened.
 ## Use
 
 - **Filter** by sport (chips), kind of date, home or away games, age, club,
-  free text and time range (today, this week, this month, next month or
-  everything). The page opens on this week's home games
+  free text and time range (today, the next seven days, this month, next
+  month or everything). The page opens on the next seven days' home games
   without the youth teams: „Jugend" shows those as a group, with a chip per
   class (A-Jugend / U19 … G-Jugend / U7; `#alter=jugend`, `#alter=u17,u15`),
   „Alle" both. The

@@ -7,7 +7,7 @@
 // rows per sport chip (with every other filter lifted, and at least five
 // sports that list dates) and per kind chip equal what state.js computes
 // in Node, with the kind badges; "Alle Sportarten", "Alle Arten" and "Filter
-// zurücksetzen" hand the focus on; the page opens on this week's home games and
+// zurücksetzen" hand the focus on; the page opens on the next seven days' home games and
 // "Auswärts" shows the away games; the visitor's filter choices come back on a
 // bare address, a link decides alone, a club link and a tampered value leave
 // them be; a club the filters empty offers its whole calendar — in the table,
@@ -312,7 +312,7 @@ try {
   check(before.mine && !before.ready && before.footer >= before.height, `before the data is in, the footer stays below the fold (at ${before.footer} px of ${before.height})`, `footer before the first render: ${JSON.stringify(before)}`);
 
   // --- 2. every sport chip narrows the table to what state.js computes
-  // Under no other filter: the default view (this week's home games) leaves most sports without a date, and 0 rows = 0 expected proves nothing.
+  // Under no other filter: the default view (the next seven days' home games) leaves most sports without a date, and 0 rows = 0 expected proves nothing.
   const ALL = { art: [], ort: 'alle', zeit: 'alle' };
   const MIN_FILLED = 5;
   await open('#art=alle&ort=alle&zeit=alle');
@@ -450,7 +450,7 @@ try {
   await t.send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false });
   // --- 2c. a club's whole calendar is never out of reach
   // The Gamecocks publish one training: the default view (home games) shows nothing, and says how to see it.
-  // The default range (this week) is lifted by the all-dates button as well; no button of its own.
+  // The default range (seven days) is lifted by the all-dates button as well; no button of its own.
   await open('#verein=bonn-gamecocks');
   const gcAll = expectRows({ verein: 'bonn-gamecocks', art: [], ort: 'alle', alter: 'alle', zeit: 'alle' });
   const gcEmpty = await evaluate(`({ rows: document.querySelectorAll('#table tbody tr').length, hidden: document.querySelector('#table .empty-hidden')?.textContent, button: document.querySelector('#table [data-unfiltered]')?.textContent, actions: [...document.querySelectorAll('#table .empty-actions button')].map((b) => b.textContent) })`);
@@ -605,7 +605,7 @@ try {
   const choices = () => evaluate(`({ hash: location.hash, tab: document.querySelector('[role=tab][aria-selected=true]').dataset.view, zeit: document.querySelector('#f-zeit [aria-pressed=true]')?.dataset.zeit, ort: document.querySelector('#f-ort [aria-pressed=true]')?.dataset.ort, sports: [...document.querySelectorAll('#sport-chips [aria-pressed=true]')].map((b) => b.dataset.sport), rows: document.querySelectorAll('#table tbody tr').length, reset: !document.getElementById('reset').hidden })`);
   await open();
   const first = await choices();
-  check(first.zeit === 'woche' && first.hash === '' && first.rows === expectRows({}) && await stored() === null, 'a first visit opens on this week and keeps nothing', `first visit: ${JSON.stringify({ first, stored: await stored() })}`);
+  check(first.zeit === 'woche' && first.hash === '' && first.rows === expectRows({}) && await stored() === null, 'a first visit opens on the next seven days and keeps nothing', `first visit: ${JSON.stringify({ first, stored: await stored() })}`);
   await evaluate(`document.querySelector('#f-zeit [data-zeit="monat"]').click(), true`);
   await evaluate(`document.querySelector('#f-ort [data-ort="alle"]').click(), true`);
   await settle();

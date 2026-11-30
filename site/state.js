@@ -8,7 +8,7 @@
 //
 // Defaults are left out, unknown values dropped, so every link stays valid
 // when the registry changes. The page opens on games (`art` = spiel) without
-// the recognised away games (`ort` = heim) of this week (`zeit` = woche);
+// the recognised away games (`ort` = heim) of the next seven days (`zeit` = woche);
 // `art=alle` lifts the kind filter, `zeit=alle` the range. Youth dates (an
 // event with `age`) are left out until asked for: `alter=jugend` shows them
 // alone, `alter=u17,u15` only those classes, `alter=alle` everything.
