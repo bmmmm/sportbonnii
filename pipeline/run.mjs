@@ -28,10 +28,10 @@ import { fileURLToPath } from 'node:url';
 import { loadRegistry, REGISTRY_DIR, fallbackPath } from './registry.mjs';
 import { loadAdapter } from './adapters/index.mjs';
 import { createNet, NetError } from './net.mjs';
-import { buildContext, normalizeEvent, eventKind, homeGame, titleCancels, tidyTitle, excludedEvent, sourceTiming } from './model.mjs';
+import { buildContext, normalizeEvent, eventKind, homeGame, titleCancels, tidyTitle, excludedEvent, sourceTiming, ageOf } from './model.mjs';
 import { sourceWarnings } from './health.mjs';
 import { mergeRun } from './merge.mjs';
-import { formatEventsJson, formatJson, checkEvent, EVENT_KEYS, eventKeys, STATES } from './contract.mjs';
+import { formatEventsJson, formatJson, checkEvent, EVENT_KEYS, OPTIONAL_KEYS, eventKeys, STATES } from './contract.mjs';
 import { addMonths, berlinDate } from './tz.mjs';
 import { serializeFeed } from '../site/ics.js';
 
@@ -60,7 +60,7 @@ const LEGACY_SHAPES = [['kind', 'home'], ['home']].map((missing) => EVENT_KEYS.f
  * `clubsById` maps registry club ids to clubs (for their venues).
  */
 export function upgradeLegacyEvent(e, clubsById = new Map()) {
-  if (!e || typeof e !== 'object' || !LEGACY_SHAPES.includes(Object.keys(e).filter((k) => k !== 'timeUnknown').join()) || typeof e.title !== 'string') return e;
+  if (!e || typeof e !== 'object' || !LEGACY_SHAPES.includes(Object.keys(e).filter((k) => !OPTIONAL_KEYS.includes(k)).join()) || typeof e.title !== 'string') return e;
   const kind = 'kind' in e ? e.kind : eventKind(e.title, [], null);
   const home = homeGame(e.title, e.location, clubsById.get(e.club) ?? null, kind);
   return Object.fromEntries(eventKeys(e).map((k) => [k, k === 'kind' ? kind : k === 'home' ? home : e[k]]));
@@ -82,6 +82,10 @@ const KIND_RANK = { spiel: 1, veranstaltung: 2, training: 3 };
  * source to answer);
  * a cancellation is only ever added: events.json cannot tell the feed's
  * from the title's, so a rule that narrows cancel words waits for the source.
+ * The age classes are the title's wherever it names any (model.mjs ageOf
+ * reads the tags only for a title that names none), else the stored ones
+ * stay: an event published before `age` existed gets it here, and a class
+ * only the tags gave arrives with the source's next answer.
  */
 export function refreshEvent(e, clubsById = new Map()) {
   const title = tidyTitle(e.title);
@@ -89,8 +93,13 @@ export function refreshEvent(e, clubsById = new Map()) {
   const kind = byTitle === KEEP || KIND_RANK[e.kind] > KIND_RANK[byTitle] ? e.kind : byTitle;
   const home = homeGame(title, e.location, clubsById.get(e.club) ?? null, kind);
   const status = e.status === 'cancelled' || titleCancels(title) ? 'cancelled' : 'confirmed';
-  if (title === e.title && kind === e.kind && home === e.home && status === e.status) return e;
-  return { ...e, title, kind, home, status };
+  const byTitleAge = ageOf(title);
+  const age = byTitleAge.length ? byTitleAge : e.age ?? [];
+  if (title === e.title && kind === e.kind && home === e.home && status === e.status && age.join() === (e.age ?? []).join()) return e;
+  const next = { ...e, title, kind, home, status, ...(age.length ? { age } : {}) };
+  if (!age.length) delete next.age;
+  // Keys in contract order: an added `age` belongs before `timeUnknown`.
+  return Object.fromEntries(eventKeys(next).map((k) => [k, next[k]]));
 }
 
 /**

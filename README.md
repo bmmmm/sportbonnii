@@ -19,11 +19,14 @@ view, once it is opened.
 
 ## Use
 
-- **Filter** by sport (chips), kind of date, home or away games, club, free
-  text and time range. The page opens on this week's home games; the
+- **Filter** by sport (chips), kind of date, home or away games, age, club,
+  free text and time range. The page opens on this week's home games
+  without the youth teams: „Jugend" shows those as a group, with a chip per
+  class (A-Jugend / U19 … G-Jugend / U7; `#alter=jugend`, `#alter=u17,u15`),
+  „Alle" both. The
   filter lives in the address
   (`#ansicht=karte&sport=rugby&ort=alle&zeit=monat`), so a view can be
-  shared as a link. The choices of sport, kind, home/away and range are
+  shared as a link. The choices of sport, kind, home/away, age and range are
   also kept in the visitor's browser (nothing leaves the device), so a
   bare address opens on them the next time.
 - **Subscribe** to all dates, one sport or one club as an `.ics` feed, or

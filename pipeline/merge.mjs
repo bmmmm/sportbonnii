@@ -26,7 +26,7 @@
 // sources beat platforms, earlier sources beat later ones. Never within one
 // source.
 import { compareEvents, eventKeys, MAX_ETAG, MAX_LAST_MODIFIED } from './contract.mjs';
-import { fold } from './model.mjs';
+import { fold, underAge, ageOf } from './model.mjs';
 import { instantOf, addDays, berlinDate } from './tz.mjs';
 
 export const RETENTION_DAYS = 7;
@@ -103,13 +103,16 @@ function pairing(title) {
 
 // What tells two teams of one club apart, and what the token overlap cannot see (tokens under three characters
 // are dropped): a team number or an age group ("Herren 1" / "Herren 2", "U12" / "U14"), and the men's or the women's side.
-const TEAM_NUMBER = /^(?:\d{1,2}|[ivx]{1,3}|u\d{1,2}[mwx]?)$/;
+// Age groups are read by model.mjs, the one place that knows them: the under-age number as written, and the
+// youth classes of the whole title ("A-Jugend" / "B-Jugend", "mC1" / "wC1" share no number).
+const TEAM_NUMBER = /^(?:\d{1,2}|[ivx]{1,3})$/;
 const MEN = new Set(['herren', 'manner', 'jungen', 'men', 'mens', 'mannlich']);
 const WOMEN = new Set(['damen', 'frauen', 'madchen', 'women', 'womens', 'weiblich']);
 function teamMarks(title) {
   const words = fold(title).replace(/['’]/g, '').split(/[^\p{L}\p{N}]+/u).filter(Boolean);
   return {
-    numbers: new Set(words.filter((w) => TEAM_NUMBER.test(w))),
+    numbers: new Set(words.filter((w) => TEAM_NUMBER.test(w) || underAge(w) !== null)),
+    ages: ageOf(title),
     men: words.some((w) => MEN.has(w)),
     women: words.some((w) => WOMEN.has(w)),
   };
@@ -118,6 +121,7 @@ function differentTeams(a, b) {
   const x = teamMarks(a);
   const y = teamMarks(b);
   if (x.numbers.size && y.numbers.size && ![...x.numbers].some((n) => y.numbers.has(n))) return true;
+  if (x.ages.length && y.ages.length && !x.ages.some((a) => y.ages.includes(a))) return true;
   return (x.men && !x.women && y.women && !y.men) || (x.women && !x.men && y.men && !y.women);
 }
 

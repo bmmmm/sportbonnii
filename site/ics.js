@@ -4,13 +4,16 @@
 // events.json entries; byte-stable: DTSTAMP is the data window's start, not
 // the clock, so unchanged events give an unchanged feed.
 
-import { KINDS } from './kinds.js';
+import { KINDS, AGES } from './kinds.js';
 
 export const PRODID = '-//sportbonnii//Termine Bonner Sportvereine//DE';
 const MAX_LINE_OCTETS = 75;
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 const KIND_SHORT = new Map(KINDS.map((k) => [k.id, k.short]));
+// A youth date is filed under „Jugend“ and its classes („B-Jugend“); the class without a name adds nothing.
+const AGE_LABEL = new Map(AGES.filter((a) => a.id !== 'nachwuchs').map((a) => [a.id, a.label]));
+const ageCategories = (ev) => (ev.age ? ['Jugend', ...ev.age.map((a) => AGE_LABEL.get(a)).filter(Boolean)] : []);
 
 /**
  * TEXT escaping (§3.3.11). Backslashes first, or the backslashes inserted
@@ -69,7 +72,7 @@ function urlValue(url) {
 
 /**
  * The lines of one VEVENT. `labels` maps sport ids to their labels (for
- * CATEGORIES, followed by the kind: Spiel, Training, Veranstaltung),
+ * CATEGORIES, followed by the kind — Spiel, Training, Veranstaltung — and for a youth date „Jugend“ and its classes),
  * `clubNames` club ids to names (for the description footer).
  */
 export function veventLines(ev, { dtstamp, labels = {}, clubNames = {} }) {
@@ -82,7 +85,7 @@ export function veventLines(ev, { dtstamp, labels = {}, clubNames = {} }) {
   if (ev.location) lines.push(`LOCATION:${escapeText(ev.location)}`);
   const url = ev.url ? urlValue(ev.url) : '';
   if (url) lines.push(`URL:${url}`);
-  const cats = [...ev.sports.map((s) => labels[s] ?? s), KIND_SHORT.get(ev.kind)].filter(Boolean);
+  const cats = [...ev.sports.map((s) => labels[s] ?? s), KIND_SHORT.get(ev.kind), ...ageCategories(ev)].filter(Boolean);
   if (cats.length) lines.push(`CATEGORIES:${cats.map(escapeText).join(',')}`);
   lines.push(`STATUS:${ev.status === 'cancelled' ? 'CANCELLED' : ev.timeUnknown ? 'TENTATIVE' : 'CONFIRMED'}`);
   if (ev.timeUnknown) lines.push('TRANSP:TRANSPARENT');

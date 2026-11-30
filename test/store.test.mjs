@@ -24,8 +24,8 @@ function memory() {
 afterEach(() => { delete globalThis.localStorage; });
 
 const defaultChoices = () => {
-  const { sport, art, ort, zeit } = defaultState();
-  return { sport, art, ort, zeit };
+  const { sport, art, ort, alter, klasse, zeit } = defaultState();
+  return { sport, art, ort, alter, klasse, zeit };
 };
 
 test('nothing is kept until the visitor chooses something', () => {
@@ -42,11 +42,16 @@ test('a choice is kept as hash text and comes back whole', () => {
   assert.equal(map.get(KEY), '#sport=rugby&zeit=alle', 'a new choice leaves the earlier ones');
   remember({ art: [] });
   assert.equal(map.get(KEY), '#sport=rugby&art=alle&zeit=alle');
-  assert.deepEqual(loadChoices(known), { sport: ['rugby'], art: [], ort: 'heim', zeit: 'alle' });
+  assert.deepEqual(loadChoices(known), { sport: ['rugby'], art: [], ort: 'heim', alter: 'erwachsene', klasse: [], zeit: 'alle' });
+  remember({ alter: 'jugend', klasse: ['u17', 'u15'] });
+  assert.equal(map.get(KEY), '#sport=rugby&art=alle&alter=u17,u15&zeit=alle', 'the age and its classes are one choice');
+  assert.deepEqual(loadChoices(known), { sport: ['rugby'], art: [], ort: 'heim', alter: 'jugend', klasse: ['u17', 'u15'], zeit: 'alle' });
+  remember({ alter: 'erwachsene', klasse: [] });
+  assert.equal(map.get(KEY), '#sport=rugby&art=alle&zeit=alle', 'back without youth is the default again');
   assert.deepEqual([...map.keys()], [KEY], 'one key, nothing else');
 });
 
-test('only sport, kind, home/away and range are kept', () => {
+test('only sport, kind, home/away, age and range are kept', () => {
   const map = memory();
   remember({ verein: 'bsv-roleber', q: 'camp', ansicht: 'karte', monat: '2026-11' });
   assert.equal(map.size, 0, 'a club, a search, a view and a month are no preference');
@@ -69,8 +74,10 @@ test('a stored value is untrusted: unknown ids and values fall away, other field
   const map = memory();
   map.set(KEY, '#sport=quidditch,rugby&ansicht=karte&q=x&verein=bsv-roleber&monat=2026-11&zeit=jahr&ort=zuhause&art=foo');
   const got = loadChoices(known);
-  assert.deepEqual(got, { sport: ['rugby'], art: ['spiel'], ort: 'heim', zeit: 'woche' });
-  assert.deepEqual(Object.keys(got).sort(), ['art', 'ort', 'sport', 'zeit']);
+  assert.deepEqual(got, { sport: ['rugby'], art: ['spiel'], ort: 'heim', alter: 'erwachsene', klasse: [], zeit: 'woche' });
+  assert.deepEqual(Object.keys(got).sort(), ['alter', 'art', 'klasse', 'ort', 'sport', 'zeit']);
+  map.set(KEY, '#alter=u99,senioren');
+  assert.deepEqual([loadChoices(known).alter, loadChoices(known).klasse], ['erwachsene', []], 'an unknown age class is none');
   map.set(KEY, `#q=${'a'.repeat(3000)}`);
   assert.equal(loadChoices(known), null, 'a value no choice could produce is ignored');
   map.set(KEY, '<script>alert(1)</script>');

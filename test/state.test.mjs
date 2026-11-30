@@ -4,7 +4,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
-import { parseHash, formatHash, applyFilters, chipCounts, kindCounts, defaultState, fold, clipQuery, isAnchor } from '../site/state.js';
+import { parseHash, formatHash, applyFilters, chipCounts, kindCounts, ageCounts, defaultState, fold, clipQuery, isAnchor } from '../site/state.js';
+import { AGES, AGE_IDS } from '../site/kinds.js';
 import {
   berlinToday, rangeFor, eventDays, overlaps, formatShortDate, formatLongDate, formatTime, formatSpan,
   formatCheckedAt, weekdayIndex, addMonths, lastDayOfMonth, formatMonth,
@@ -18,8 +19,8 @@ const sports = json('sports.json').sports;
 const ctx = { today: '2026-10-14', clubsById: new Map(clubs.map((c) => [c.id, c])), sportsById: new Map(sports.map((s) => [s.id, s])) };
 const known = { sportIds: new Set(sports.map((s) => s.id)), clubIds: new Set(clubs.map((c) => c.id)) };
 const state = (o) => ({ ...defaultState(), ...o });
-// Every date: no kind filter, home and away games, from today on — the baseline of the filter tests.
-const every = (o) => state({ art: [], ort: 'alle', zeit: 'alle', ...o });
+// Every date: no kind filter, home and away games, every age, from today on — the baseline of the filter tests.
+const every = (o) => state({ art: [], ort: 'alle', alter: 'alle', zeit: 'alle', ...o });
 const titles = (list) => list.map((e) => e.title);
 
 test('unknown times are labelled separately from all-day dates and real night events', () => {
@@ -35,7 +36,7 @@ test('hash round trip keeps every field', () => {
   assert.deepEqual(parseHash(hash, known), s);
   assert.equal(formatHash(defaultState()), '', 'defaults leave no hash');
   assert.deepEqual([defaultState().art, defaultState().ort, defaultState().zeit], [['spiel'], 'heim', 'woche'], 'the page opens on this week\'s home games');
-  assert.equal(formatHash(every({})), '#art=alle&ort=alle&zeit=alle', 'no kind filter and no range are spelled out');
+  assert.equal(formatHash(every({})), '#art=alle&ort=alle&alter=alle&zeit=alle', 'no kind filter, every age and no range are spelled out');
   assert.deepEqual(parseHash('#art=alle&ort=auswaerts', known), state({ art: [], ort: 'auswaerts' }));
   assert.deepEqual(parseHash(formatHash(every({})), known), every({}));
 });
@@ -46,7 +47,7 @@ test('the default range is this week: "alle" is spelled out, a link without a ra
   assert.equal(parseHash('#zeit=alle', known).zeit, 'alle');
   assert.equal(parseHash('#sport=rugby', known).zeit, 'woche', 'old links open on this week too (accepted)');
   const view = applyFilters(events, state({}), ctx);
-  assert.deepEqual(titles(view).sort(), ['Heimspiel gegen RK Heusenstamm', 'Kreisliga A: BSV Roleber – SV Beuel 06', 'Kreisliga B: BSV Roleber II – TuS Pützchen'], 'the default view: this week\'s home games');
+  assert.deepEqual(titles(view).sort(), ['Heimspiel gegen RK Heusenstamm', 'Kreisliga A: BSV Roleber – SV Beuel 06', 'Kreisliga B: BSV Roleber II – TuS Pützchen'], 'the default view: this week\'s home games, the youth teams\' not among them');
   assert.ok(view.every((e) => eventDays(e)[0] <= '2026-10-18'));
 });
 
@@ -105,7 +106,7 @@ test('the kind filter: any of the chosen kinds, counted like the sports', () => 
   assert.deepEqual(titles(applyFilters(events, every({ art: ['training'], sport: ['leichtathletik'] }), ctx)), ['Lauftreff im Rheinauenpark']);
   const both = applyFilters(events, every({ art: ['spiel', 'training'] }), ctx);
   assert.ok(both.some((e) => e.kind === 'spiel') && both.some((e) => e.kind === 'training') && both.every((e) => e.kind !== 'veranstaltung'));
-  assert.deepEqual([...kindCounts(events, every({ sport: ['fussball'] }), ctx)].sort(), [['spiel', 3], ['veranstaltung', 3]], 'other filters narrow the counts');
+  assert.deepEqual([...kindCounts(events, every({ sport: ['fussball'] }), ctx)].sort(), [['spiel', 4], ['veranstaltung', 3]], 'other filters narrow the counts');
   assert.ok(kindCounts(events, every({}), ctx, { skipTime: true }).get('training') > kindCounts(events, every({}), ctx).get('training'), 'past trainings count without the time range');
   const rugby = chipCounts(events, every({ art: ['training'] }), ctx);
   assert.equal(rugby.get('rugby'), applyFilters(events, every({ art: ['training'], sport: ['rugby'] }), ctx).length, 'sport chips honour the kind');
@@ -124,7 +125,7 @@ test('home/away: only games, home includes the unknown, away only the recognised
   const training = applyFilters(events, every({ art: ['training'] }), ctx).length;
   assert.ok(training > 0);
   for (const ort of ['heim', 'auswaerts']) assert.equal(applyFilters(events, every({ art: ['training'], ort }), ctx).length, training, `${ort} leaves trainings alone`);
-  assert.deepEqual(applyFilters(events, state({}), ctx), applyFilters(events, every({ art: ['spiel'], ort: 'heim', zeit: 'woche' }), ctx), 'the default view');
+  assert.deepEqual(applyFilters(events, state({}), ctx), applyFilters(events, every({ art: ['spiel'], ort: 'heim', alter: 'erwachsene', zeit: 'woche' }), ctx), 'the default view: this week\'s home games, without the youth teams');
   assert.equal(kindCounts(events, every({ ort: 'auswaerts' }), ctx).get('spiel'), away.length, 'the games chip counts the chosen side');
 });
 

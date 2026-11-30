@@ -97,6 +97,17 @@ store index — run installs unsandboxed.
   Treff, a Besprechung) > spiel from title/tags (a compound like Heimspiel, or
   a bare „Spiel" that is not „Spiel und Spaß" / „Spiel- und Sportfest"), else
   the source's `kind`, else veranstaltung.
+  `ageOf` (the optional `age`, youth classes oldest first, shared with
+  merge's `teamMarks`): two-year bands stored by their upper under-age number
+  and labelled by letter — u19 A-Jugend (U18/U19) … u7 G-Jugend (U6/U7,
+  Bambini) —, `nachwuchs` for youth without a readable class (also U20/U21);
+  adults and dates for everyone carry none. Read from the title with its own
+  capitals (folded, „Ü40" would be U40, and click-TT's adult league „E1BL"
+  football's E-Jugend): U-numbers (`U12`, `U-16`, `U15W`), ranges filled in
+  between (`U6-U14`), click-TT's `J19…` codes, a letter beside a youth word
+  (B-Junioren, „Jugend C"), handball's team codes (`mA1`, `wB2`, `gE3`),
+  „(6-10 Jahre)", else a youth word alone. The title decides; the tags are
+  read only when it names no class.
   `status` cancelled also from an un-negated cancel word in the title
   (German — also the split verb „fällt … aus", ausgefallen, Ausfall, „kein
   Training" —, or cancelled/canceled/postponed — not „postponed from"). `homeGame` (games only): the title's marker, then a pairing
@@ -167,8 +178,9 @@ store index — run installs unsandboxed.
   when the window crosses the breakpoint or the page is printed —, a detail opened in place by `setDetail`
   with a one-event .ics; „Weitere" appends via `extendTable`, nothing shown
   is rebuilt; a venue place opens the Karte), `calendar.js` (calqrii's `monthGrid`),
-  `clubs.js`, `ics.js` (feed writer shared with the pipeline), `kinds.js`
-  (event kinds and venue uses, shared with the pipeline), `venue.js`
+  `clubs.js`, `ics.js` (feed writer shared with the pipeline; a youth date's
+  CATEGORIES name „Jugend" and its classes), `kinds.js`
+  (event kinds, venue uses and the age classes `AGES`, shared with the pipeline), `venue.js`
   (OpenStreetMap link, `venueIndex` shared with the pipeline, `eventVenue`),
   `map.js` (the Karte: its own slippy map on OSM tiles, venue
   markers — identical coordinates fan out, `fanOut` —, `mapPlaces`), `archivo.woff2` (the typeface, OFL: NOTICE), favicon,
@@ -236,7 +248,7 @@ store index — run installs unsandboxed.
   `changed` compares content, no server needed.
   Known limits: a server with volatile validators makes status.json move
   with it, and `changed` also moves when our own normalisation changes
-  (title furniture, kind, home and cancellation excepted: `refreshEvent`
+  (title furniture, kind, home, age and cancellation excepted: `refreshEvent`
   tidies the title and re-derives the others on both sides — the title's kind only where it outranks the stored one, a
   cancellation only ever added —; a rule that lowers a kind or narrows
   cancel words reaches kept events when their source answers, moving `changed` once).
@@ -265,7 +277,8 @@ store index — run installs unsandboxed.
   events are dates with an exclusive end. The page slices strings and never
   does timezone maths — the browser gate runs it in New York to prove it
   (the snapshot's 00:30 night run is the day-mapping probe).
-  An optional trailing `timeUnknown: true` distinguishes a date without a
+  Optional keys follow `status` in `OPTIONAL_KEYS` order: `age`, then
+  `timeUnknown`. `timeUnknown: true` distinguishes a date without a
   confirmed time from a full-day event. Only an explicitly configured
   source (`midnightTimeUnknown`) turns midnight placeholders into these
   dates. ICS exports them as tentative, transparent date entries with a
@@ -284,9 +297,22 @@ store index — run installs unsandboxed.
   `zeit=woche`; an unknown side counts as home); `art=alle` and `zeit=alle`
   lift a filter. Home/away only ever touches games. Old links without them
   open so too (accepted).
+- Youth teams are a group of their own and not in the default view: `alter`
+  is `erwachsene` by default (every date without `age`), `alter=jugend` shows
+  the youth dates alone, `alter=u17,u15` single classes (a date naming several
+  matches any of them), `alter=alle` both. The class chips show only while
+  „Jugend" is chosen, and only classes the data holds. A date whose class
+  cannot be read counts as adult or general and is never hidden by the
+  default. The search finds a youth date by „Jugend", its class label and
+  its U-numbers whatever the title says. A page filter only: the
+  subscription feeds hold every age.
+  Known limits: a class only the tags name reaches a kept event when its
+  source answers (`changed` moves once for it); hockey's „Knaben A" letters
+  mean other years, so they are youth without a class; U20/U21 are
+  `nachwuchs`, U22 and older adults.
 - A club's whole calendar is always one click away: every club link
   (directory, table, calendar, map panel) opens it unfiltered
-  (`art=alle&ort=alle&zeit=alle`, no sport or search), and an empty view —
+  (`art=alle&ort=alle&alter=alle&zeit=alle`, no sport or search), and an empty view —
   the table, a calendar month, the map — says how many dates the filters
   hide and offers them.
 - The page: no external resources except OpenStreetMap tiles in the Karte
@@ -316,7 +342,7 @@ store index — run installs unsandboxed.
 - Cards (`.card-list > .card`) are `content-visibility: auto`: nothing may
   overflow a card (it is clipped), and list code appends rather than
   rebuilds while the visitor is scrolled into it.
-- Storage: `store.js` only, one key: sport, kind, side, range (no club,
+- Storage: `store.js` only, one key: sport, kind, side, age, range (no club,
   search, month, view). A bare address opens on it, a link decides alone,
   reset and the brand forget; index.html's privacy note says so.
 - Changing the data contract means changing `pipeline/contract.mjs`, the

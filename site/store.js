@@ -1,4 +1,4 @@
-// The visitor's filter choices — sport, kind, home/away, time range — kept in
+// The visitor's filter choices — sport, kind, home/away, age, time range — kept in
 // this browser so a return visit opens on them instead of on the default. The
 // one place on the page that touches storage (web-smoke.mjs pins that to one
 // key and three calls). Nothing else is kept: no search text, club or month
@@ -6,7 +6,7 @@
 // Karte would load map tiles before the visitor asked for them), nothing that
 // identifies anyone, and nothing leaves the device.
 //
-// The value is the hash text of the four fields, so reading goes through
+// The value is the hash text of those fields, so reading goes through
 // parseHash: unknown ids and values fall away, a link-sized value or anything
 // foreign is ignored. A Pages origin is shared by every project site of the
 // account, hence the namespaced key; the value is treated as untrusted input.
@@ -14,7 +14,8 @@ import { parseHash, formatHash, defaultState } from './state.js';
 
 const KEY = 'sportbonnii:auswahl';
 const MAX = 2000;
-const CHOICES = ['sport', 'art', 'ort', 'zeit'];
+// `alter` and `klasse` are one choice (one hash parameter): a patch names both or neither.
+const CHOICES = ['sport', 'art', 'ort', 'alter', 'klasse', 'zeit'];
 
 const pick = (o) => Object.fromEntries(CHOICES.filter((k) => k in o).map((k) => [k, o[k]]));
 
@@ -28,14 +29,14 @@ function read() {
   }
 }
 
-/** The remembered { sport, art, ort, zeit } (ids checked against `known`), or null when nothing is kept. */
+/** The remembered { sport, art, ort, alter, klasse, zeit } (ids checked against `known`), or null when nothing is kept. */
 export function loadChoices(known) {
   const text = read();
   return text === null ? null : pick(parseHash(text, known));
 }
 
 /**
- * Keep the fields of `patch` the visitor just chose; the other three stay as
+ * Keep the fields of `patch` the visitor just chose; the others stay as
  * they were. Everything back at its default removes the entry.
  */
 export function remember(patch) {

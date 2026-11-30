@@ -8,13 +8,14 @@
 // exclusive all-day ends, caps on text, a title without its feed's furniture
 // (tidyTitle), the source's `exclude` list, sports
 // from tagMap / keywords / club, the club from the owner or an alias, and the
-// kind (match, training, event) from title and tags, and for a match whether
-// it is a home game.
+// kind (match, training, event) from title and tags, for a match whether
+// it is a home game, and the youth age classes a title or tag names.
 import { createHash } from 'node:crypto';
 import { MAX_TITLE, MAX_DESCRIPTION, MAX_LOCATION, MAX_URL } from './contract.mjs';
 import { toBerlinIso, berlinDate, addDays, berlinMidnight } from './tz.mjs';
 import { safeHttpUrl } from './text.mjs';
 import { venueIndex } from '../site/venue.js';
+import { AGE_IDS } from '../site/kinds.js';
 
 const validMs = (ms) => Number.isFinite(ms) && Math.abs(ms) <= 8.64e15;
 
@@ -362,6 +363,87 @@ export function tidyTitle(title) {
   return title.replace(TITLE_LEAD, '').replace(TITLE_TAIL, '') || title;
 }
 
+// --- age classes ----------------------------------------------------------------
+//
+// Youth teams are named differently by every sport and feed: football and handball by letter ("A-Jugend",
+// "E1-Junioren", "mC2", "wJB"), rugby and basketball by the under-age number ("U12", "U15W", "U6-U14"), click-TT
+// by its league code ("J15-2BL": Jugend under 15). One class holds two years, as the letters do: A = U18/U19,
+// B = U16/U17 … G = U6/U7 (site/kinds.js AGES). Youth without a readable class ("Jugendtraining", "Open Sunday
+// für Kids") is `nachwuchs`. Adults carry nothing — a date without an age is the general case.
+// All of it is read with the title's own capitals: folded, "Ü40" would be an under-age class, and click-TT's
+// adult codes ("E1BL": Erwachsene) must not meet football's E-Jugend.
+const BANDS = ['u7', 'u9', 'u11', 'u13', 'u15', 'u17', 'u19'];
+/** The class of an under-age number: 5–19 its two-year band, 20 and 21 youth without one, else none. */
+const bandOf = (n) => (n < 5 || n > 21 ? null : n > 19 ? 'nachwuchs' : BANDS[Math.max(0, Math.ceil((n - 7) / 2))]);
+const letterBand = (letter) => BANDS[6 - (letter.charCodeAt(0) - 65)];
+
+/** "u17", "u15w", "u12m" (a folded word): its under-age number, else null. merge.mjs tells teams apart by it. */
+export function underAge(word) {
+  const m = /^u(\d{1,2})[mwx]?$/.exec(word);
+  return m ? Number(m[1]) : null;
+}
+
+const NOT_WORD = '(?![\\p{L}\\p{N}])';
+const WORD_START = '(?<![\\p{L}\\p{N}])';
+// "U12", "u14", "U-16", "U 18", "U15W"; click-TT's "J19VL", "J15-2BL".
+const U_NUMBER = new RegExp(`${WORD_START}(?:[uU][- ]?(\\d{1,2})[mwxMWX]?${NOT_WORD}|J(\\d{2})(?![\\p{Ll}\\d]))`, 'gu');
+// Two numbers that span a range: "U6-U14", "U12 – U18", "U8 bis U12".
+const RANGE_GAP = /^\s*(?:[-–]|bis)\s*$/;
+const YOUTH_WORD = '(?:[Jj]ugend|JUGEND|[Jj]unior(?:en|innen)|JUNIOR(?:EN|INNEN)|Jun\\.|Jgd)';
+// "A-Jugend", "E1-Junioren", "C Jugend", "B-Jun.", "D-Jgd"; "männliche Jugend B" (not "Sportjugend E.V.");
+// handball's team codes "mA1", "wC", "gE3" (männlich, weiblich, gemischt), "mJB".
+const LETTER_CLASS = new RegExp(`${WORD_START}(?:([A-G])\\d?[- ]?${YOUTH_WORD}`
+  + `|[mwg]J?([A-G])\\d?${NOT_WORD})|${YOUTH_WORD}\\s([A-G])\\d?(?!\\.\\s?V)${NOT_WORD}`, 'gu');
+// "(6-10 Jahre)": the ages themselves; a child of 10 plays under 11.
+const YEARS = /(?<![\p{L}\p{N}])(\d{1,2})\s?[-–]\s?(\d{1,2})\s+Jahre/gu;
+// Youth by a word alone. "Jugendliche" in a title is a topic ("Gesundheit von Kindern und Jugendlichen"), as is
+// the dative "Kindern"; a Jugendherberge is a place.
+const YOUTH_ANYWHERE = /jugend(?!lich|herberge)|nachwuchs/;
+const YOUTH_STARTS = ['junior', 'schuler'];
+const YOUTH_WHOLE = ['kids', 'kind', 'madchen', 'knaben', 'youth'];
+const KINDER = /(?<![\p{L}\p{N}])kinder(?!n(?![\p{L}\p{N}]))/u;
+// The boys' team, with its capital: "die jungen Wilden" are grown up.
+const JUNGEN = new RegExp(`${WORD_START}Jungen${NOT_WORD}`, 'u');
+
+function readAges(text) {
+  const found = new Set();
+  const span = (a, b) => {
+    const [lo, hi] = [BANDS.indexOf(a), BANDS.indexOf(b)].sort((x, y) => x - y);
+    if (lo === -1) { found.add(a); found.add(b); } else for (let i = lo; i <= hi; i++) found.add(BANDS[i]);
+  };
+  let last = null; // the previous number's class and where it ended
+  for (const m of text.matchAll(U_NUMBER)) {
+    const band = bandOf(Number(m[1] ?? m[2]));
+    if (!band) { last = null; continue; }
+    if (last && RANGE_GAP.test(text.slice(last.end, m.index))) span(last.band, band);
+    else found.add(band);
+    last = { band, end: m.index + m[0].length };
+  }
+  for (const m of text.matchAll(LETTER_CLASS)) found.add(letterBand(m[1] ?? m[2] ?? m[3]));
+  for (const m of text.matchAll(YEARS)) {
+    const [lo, hi] = [bandOf(Number(m[1]) + 1), bandOf(Number(m[2]) + 1)];
+    if (lo && hi && Number(m[2]) <= 18) span(lo, hi);
+  }
+  const t = fold(text);
+  if (hasWordStart(t, 'bambini')) found.add('u7');
+  if (!found.size && (YOUTH_ANYWHERE.test(t) || YOUTH_STARTS.some((w) => hasWordStart(t, w))
+    || YOUTH_WHOLE.some((w) => hasWhole(t, w)) || KINDER.test(t) || JUNGEN.test(text))) found.add('nachwuchs');
+  // A class says more than the bare word: "U20 und U16" is the B-Jugend.
+  if (found.size > 1) found.delete('nachwuchs');
+  return AGE_IDS.filter((id) => found.has(id));
+}
+
+/**
+ * The youth age classes of a date (site/kinds.js AGES, oldest first), [] for
+ * adults and everything general. The title decides; the tags only when it
+ * names none — so a kept event, of which only the title is left (run.mjs
+ * refreshEvent), reads as a fresh one wherever its title speaks.
+ */
+export function ageOf(title, tags = []) {
+  const byTitle = readAges(title);
+  return byTitle.length || !tags.length ? byTitle : readAges(tags.join(' \n '));
+}
+
 /**
  * The source's exclusion policy on the published title, also applied to
  * retained events after a build change.
@@ -447,6 +529,7 @@ export function normalizeEvent(raw, { owner, kind: ownerKind, source, ctx, windo
   }
   const location = tidyLocation(raw.location);
   const kind = eventKind(title, tags, source);
+  const age = ageOf(title, tags);
   return sourceTiming({
     id: eventId(sourceKey, uidOf(raw, source, start), raw.recurrenceId ?? ''),
     club: club ? club.id : null,
@@ -462,6 +545,7 @@ export function normalizeEvent(raw, { owner, kind: ownerKind, source, ctx, windo
     description,
     source: sourceKey,
     status: raw.status === 'cancelled' || calledOff(foldedTitle) ? 'cancelled' : 'confirmed',
+    ...(age.length ? { age } : {}),
     ...(raw.timeUnknown === true && raw.allDay && end === addDays(start, 1) ? { timeUnknown: true } : {}),
   }, source);
 }

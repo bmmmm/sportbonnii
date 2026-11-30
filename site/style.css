@@ -197,13 +197,16 @@ body:not(.is-ready):not(.is-failed) #main { min-height: 100vh; }
   display: grid; grid-template-columns: 8rem minmax(0, 1fr);
   gap: 12px 20px; align-items: start;
 }
-.kind-field, .ort-field { display: contents; }
+.kind-field, .ort-field, .alter-field { display: contents; }
 .chip-head { display: grid; justify-items: start; gap: 2px; padding-top: calc((var(--tap) - 1.5rem) / 2); min-width: 0; }
 .filter-title, .field-label, .field label {
   margin: 0; font-size: 1rem; font-weight: 750; font-stretch: 80%; line-height: 1.5; color: var(--ink);
 }
-.ort-field .field-label { padding-top: calc((var(--tap) - 1.5rem) / 2 + 2px); }
-.ort-field .segmented, .field-zeit .segmented { justify-self: start; }
+.ort-field .field-label, .alter-field .field-label { padding-top: calc((var(--tap) - 1.5rem) / 2 + 2px); }
+.ort-field .segmented, .alter-field .segmented, .field-zeit .segmented { justify-self: start; }
+/* Whose dates, and below it — only while „Jugend“ is chosen — the single classes. */
+.alter-controls { display: grid; justify-items: start; gap: 8px; min-width: 0; }
+.alter-controls .chips { max-width: 100%; }
 .link-button {
   border: 0; background: none; padding: 2px 0; cursor: pointer;
   color: var(--ink-2); font-size: 0.86rem; text-align: left;
@@ -246,6 +249,9 @@ body:not(.is-ready):not(.is-failed) #main { min-height: 100vh; }
 .chip-more:hover { color: var(--ink); border-style: solid; }
 /* The kind chips (Spiel, Training, Veranstaltung) carry no sport line. */
 .chip-kind::before { display: none; }
+/* A youth class: its letter name, and the under-age number beside it. */
+.chip-sub { color: var(--ink-2); font-size: 0.8rem; }
+.chip[aria-pressed="true"] .chip-sub { color: inherit; opacity: 0.8; }
 
 .filter-row {
   grid-column: 1 / -1;
@@ -290,12 +296,14 @@ body:not(.is-ready):not(.is-failed) #main { min-height: 100vh; }
 @media (max-width: 640px) {
   .filters { grid-template-columns: minmax(0, 1fr); gap: 8px; }
   .chip-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding-top: 0; }
-  .kind-field .chip-head, .ort-field .field-label { margin-top: 10px; padding-top: 0; }
+  .kind-field .chip-head, .ort-field .field-label, .alter-field .field-label { margin-top: 10px; padding-top: 0; }
+  .alter-controls { justify-items: stretch; }
+  .alter-controls .chips { max-width: none; }
   .chips { flex-wrap: nowrap; overflow-x: auto; margin-inline: -20px; padding: 2px 20px 6px; min-height: calc(var(--tap) + 8px); scrollbar-width: none; }
   .chip { flex: none; }
   .filter-row { grid-template-columns: minmax(0, 1fr); margin-top: 10px; }
   .segmented { display: flex; }
-  .ort-field .segmented, .field-zeit .segmented { justify-self: stretch; }
+  .ort-field .segmented, .alter-field .segmented, .field-zeit .segmented { justify-self: stretch; }
   .segmented button { flex: 1; padding-inline: 6px; }
 }
 
@@ -425,6 +433,7 @@ a.title:hover { text-decoration: underline; text-decoration-color: var(--ink-3);
   font-size: 0.72rem; font-weight: 650; line-height: 1.6; vertical-align: 1px;
 }
 .badge-kind { background: var(--sheet-2); color: var(--ink-2); }
+.badge-age { background: none; box-shadow: inset 0 0 0 1px var(--line-strong); color: var(--ink-2); }
 .badge-spiel { background: color-mix(in srgb, var(--ink) 9%, var(--sheet)); color: var(--ink); }
 .badge-cancelled { background: var(--err-bg); color: var(--cancel); font-weight: 750; }
 

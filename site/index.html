@@ -78,6 +78,18 @@
           <button type="button" data-ort="alle" aria-pressed="false">Alle Spiele</button>
         </div>
       </div>
+      <div class="alter-field" id="alter-field">
+        <span class="field-label" id="alter-label">Alter</span>
+        <div class="alter-controls">
+          <div class="segmented" id="f-alter" role="group" aria-labelledby="alter-label">
+            <button type="button" data-alter="erwachsene" aria-pressed="true" title="Erwachsene und alle Termine ohne erkennbare Jugendklasse">Ohne Jugend</button>
+            <button type="button" data-alter="jugend" aria-pressed="false" title="Nur Jugendtermine, von der A-Jugend bis zu den Bambini">Jugend</button>
+            <button type="button" data-alter="alle" aria-pressed="false">Alle</button>
+          </div>
+          <div class="chips" id="age-chips" role="group" aria-label="Jugendklassen" hidden></div>
+          <button type="button" class="link-button" id="age-clear" hidden>Alle Jugendklassen</button>
+        </div>
+      </div>
     </div>
 
     <div class="filter-row">
@@ -171,7 +183,7 @@
         <a href="https://bitcircus101.de/">bitcircus101.de</a>
       </address>
       <p class="impressum-note">
-        Datenschutz: Die Seite setzt keine Cookies. Deine Filterwahl (Sportart, Art, Spielort und
+        Datenschutz: Die Seite setzt keine Cookies. Deine Filterwahl (Sportart, Art, Spielort, Alter und
         Zeitraum) merkt sie sich nur in deinem Browser, damit sie beim nächsten Besuch wieder da ist;
         sie wird nicht übertragen. „Filter zurücksetzen“ oder ein Klick auf den Seitennamen
         löscht sie. Nur die Kartenansicht lädt Kartenkacheln von der OpenStreetMap Foundation
