@@ -58,13 +58,19 @@ export function lastDayOfMonth(ym) {
 }
 
 /**
- * [from, to] (inclusive dates; to null = open) of a quick pick, always
- * starting today: heute, woche (to Sunday), monat (to the month's end), alle.
+ * [from, to] (inclusive dates; to null = open) of a quick pick: heute, woche
+ * (to Sunday), monat (to the month's end), alle — each starting today — and
+ * naechster-monat, the whole next month (near a month's end „Dieser Monat“
+ * is only a day or two).
  */
 export function rangeFor(zeit, today) {
   if (zeit === 'heute') return [today, today];
   if (zeit === 'woche') return [today, addDays(today, 6 - weekdayIndex(today))];
   if (zeit === 'monat') return [today, lastDayOfMonth(monthOf(today))];
+  if (zeit === 'naechster-monat') {
+    const next = addMonths(monthOf(today), 1);
+    return [`${next}-01`, lastDayOfMonth(next)];
+  }
   return [today, null];
 }
 

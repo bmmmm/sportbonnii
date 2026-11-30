@@ -327,7 +327,10 @@ store index — run installs unsandboxed.
 - The page opens on this week's home games (`art=spiel`, `ort=heim`,
   `zeit=woche`; an unknown side counts as home); `art=alle` and `zeit=alle`
   lift a filter. Home/away only ever touches games. Old links without them
-  open so too (accepted).
+  open so too (accepted). Every range starts today but `naechster-monat`,
+  the whole next month (on a month's last day „Dieser Monat“ is today
+  alone). The five range buttons: up to 640 px a long label breaks after
+  its first word, up to 1179 px the range has a row of its own.
 - Youth teams are a group of their own and not in the default view: `alter`
   is `erwachsene` by default (every date without `age`), `alter=jugend` shows
   the youth dates alone, `alter=u17,u15` single classes (a date naming several

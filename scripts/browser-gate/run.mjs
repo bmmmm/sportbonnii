@@ -15,7 +15,8 @@
 // a title opens its detail in place (the table and the count stay as they
 // are) with a one-event .ics, a place at a club venue opens the map there; a
 // day's further rows keep their date for screen readers, a time in words is
-// marked; the hash restores a view after a reload; the
+// marked; „Nächster Monat“ lists the next month's dates; the hash restores
+// a view after a reload; the
 // weekly training after the DST end lands on Tuesday 19:00; the calendar
 // keeps the keyboard focus (month steps, the window's edge, "Heute", the
 // month list, the arrow keys); 390 px shows
@@ -54,6 +55,7 @@ import { applyFilters, defaultState, alsoInBonn, subscription, parseHash } from 
 import { mapPlaces, eventVenue, TILE_URL } from '../../site/map.js';
 import { PAGE } from '../../site/table.js';
 import { KIND_IDS } from '../../site/kinds.js';
+import { eventDays } from '../../site/dates.js';
 
 const ROOT = fileURLToPath(new URL('../../', import.meta.url));
 const KEEP = process.argv.includes('--keep');
@@ -440,10 +442,10 @@ try {
   for (const width of [320, 390]) {
     await t.send('Emulation.setDeviceMetricsOverride', { width, height: 844, deviceScaleFactor: 2, mobile: true });
     await open('#art=alle&ort=alle&alter=jugend&zeit=alle');
-    const narrow = await evaluate(`(() => { const w = document.documentElement.clientWidth; const out = [...document.querySelectorAll('#f-alter, #f-alter *, #age-chips, #age-clear, .card .badge-age')].filter((n) => { const r = n.getBoundingClientRect(); return r.width > 0 && (r.left < -1 || r.right > w + 1); }).map((n) => n.tagName + '.' + n.className + '#' + n.id + ':' + Math.round(n.getBoundingClientRect().left) + '-' + Math.round(n.getBoundingClientRect().right)).join(' ');
+    const narrow = await evaluate(`(() => { const w = document.documentElement.clientWidth; const out = [...document.querySelectorAll('#f-alter, #f-alter *, #age-chips, #age-clear, .card .badge-age, #f-zeit, #f-zeit button')].filter((n) => { const r = n.getBoundingClientRect(); return r.width > 0 && (r.left < -1 || r.right > w + 1); }).map((n) => n.tagName + '.' + n.className + '#' + n.id + ':' + Math.round(n.getBoundingClientRect().left) + '-' + Math.round(n.getBoundingClientRect().right)).join(' ');
       const clipped = [...document.querySelectorAll('.card')].filter((c) => c.scrollWidth > c.clientWidth + 1).length;
       return { out, clipped, overflow: document.documentElement.scrollWidth > innerWidth + 1, chips: document.querySelectorAll('#age-chips .chip').length, cards: document.querySelectorAll('.cards .card').length }; })()`);
-    check(narrow.out === '' && narrow.clipped === 0 && !narrow.overflow && narrow.chips > 0 && narrow.cards > 0, `${width} px: the age switch stays within the screen, its ${narrow.chips} class chips in their own strip like the sports, no card is clipped`, `${width} px age controls: ${JSON.stringify(narrow)}`);
+    check(narrow.out === '' && narrow.clipped === 0 && !narrow.overflow && narrow.chips > 0 && narrow.cards > 0, `${width} px: the age switch and the five ranges stay within the screen, its ${narrow.chips} class chips in their own strip like the sports, no card is clipped`, `${width} px age controls: ${JSON.stringify(narrow)}`);
   }
   await t.send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false });
   // --- 2c. a club's whole calendar is never out of reach
@@ -559,6 +561,16 @@ try {
   check(hooks.label === 'Termine' && hooks.rows === expectRows({ art: [], ort: 'alle', alter: 'alle', zeit: 'alle' }) && hooks.dated === hooks.rows && hooks.repeats > 0 && hooks.rows - hooks.repeats === hooks.days && hooks.hidden && hooks.shown
     && hooks.mismarked === 0 && hooks.words.join('|') === 'Uhrzeit noch offen|ganztägig',
     `the table is named; all ${hooks.rows} rows carry their date, hidden from the eye on a day's ${hooks.repeats} further rows; times in words are marked`, `table hooks: ${JSON.stringify(hooks)}`);
+  // --- 2d. „Nächster Monat“: the whole next month (near a month's end „Dieser Monat“ is a day or two)
+  await open('#art=alle&ort=alle&alter=alle');
+  await evaluate(`document.querySelector('#f-zeit [data-zeit="naechster-monat"]').click(), true`);
+  await settle();
+  const nextMonth = applyFilters(events, { ...defaultState(), art: [], ort: 'alle', alter: 'alle', zeit: 'naechster-monat' }, ctx);
+  const next = await evaluate(`({ hash: location.hash, pressed: document.querySelector('#f-zeit [aria-pressed=true]')?.textContent, rows: document.querySelectorAll('#table tbody tr').length })`);
+  check(next.hash === '#art=alle&ort=alle&alter=alle&zeit=naechster-monat' && next.pressed === 'Nächster Monat' && next.rows === nextMonth.length && next.rows > 0
+    && nextMonth.every((e) => { const [first, last] = eventDays(e); return last >= '2026-11-01' && first <= '2026-11-30'; }),
+  `"Nächster Monat" lists November's ${next.rows} dates (#zeit=naechster-monat)`, `next month: ${JSON.stringify(next)}, expected ${nextMonth.length}`);
+
   await open();
   await evaluate(`document.getElementById('kind-clear').click(), true`);
   await settle();

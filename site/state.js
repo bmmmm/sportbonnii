@@ -16,7 +16,7 @@ import { overlaps, rangeFor } from './dates.js';
 import { KIND_IDS, AGES, AGE_IDS } from './kinds.js';
 
 export const VIEWS = ['tabelle', 'kalender', 'karte', 'vereine'];
-export const RANGES = ['alle', 'heute', 'woche', 'monat'];
+export const RANGES = ['alle', 'heute', 'woche', 'monat', 'naechster-monat'];
 /** Which games: home (and unknown), away, or all. Only games are touched. */
 export const ORTE = ['heim', 'auswaerts', 'alle'];
 /** Whose dates: adults and everything general (no age class), youth, or all. */
