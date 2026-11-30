@@ -282,6 +282,18 @@ async function readCapped(res, maxBytes, truncate = false) {
   return decoder.decode(buf);
 }
 
+/**
+ * What a 429 says about its limit, for the source's error text: the policy only ("360-in-30min"; q=360; w=1800) —
+ * it is the same on every run, so status.json stays still; the remaining quota and the seconds to wait are not.
+ * The partition key goes (it names our address to the server), as does anything but plain printable text.
+ * live 2026-11-30: mytischtennis.de counts per address, and a GitHub runner shares its address.
+ */
+export function limitNote(headers) {
+  const policy = String(headers.get('ratelimit-policy') ?? '').split(';').map((p) => p.trim()).filter((p) => p && !/^pk=/i.test(p)).join('; ');
+  const text = policy.replace(/[^\x20-\x7e]/g, '').slice(0, 80);
+  return text ? ` (limit ${text})` : '';
+}
+
 function describe(err, timeoutMs) {
   if (err?.name === 'TimeoutError' || err?.name === 'AbortError') return `timeout after ${timeoutMs} ms`;
   const cause = err?.cause;
@@ -370,7 +382,7 @@ export function createNet(opts = {}) {
       }
       if (!res.ok) {
         void res.body?.cancel().catch(() => {});
-        throw new NetError(`HTTP ${res.status}${res.statusText ? ` ${res.statusText}` : ''}`);
+        throw new NetError(`HTTP ${res.status}${res.statusText ? ` ${res.statusText}` : ''}${res.status === 429 ? limitNote(res.headers) : ''}`);
       }
       try {
         return { status: res.status, body: await readCapped(res, maxBytes, truncate), contentType: res.headers.get('content-type'), ...validators };

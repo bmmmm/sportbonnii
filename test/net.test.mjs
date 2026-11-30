@@ -2,7 +2,7 @@
 // robots.txt, per-host spacing, encoding sniff.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createNet, hostLooksPrivate, ipLooksPrivate, parseRobots, robotsAllows, ruleMatches, NetError } from '../pipeline/net.mjs';
+import { createNet, hostLooksPrivate, ipLooksPrivate, parseRobots, robotsAllows, ruleMatches, limitNote, NetError } from '../pipeline/net.mjs';
 
 test('robots.txt patterns are walked, not compiled: wildcards, the end anchor, a hostile rule', () => {
   const m = (path, pattern) => ruleMatches(path, pattern);
@@ -93,6 +93,18 @@ test('HTTP errors and non-web ports are reported', async () => {
   const strict = createNet(quiet({ fetchImpl: fakeFetch({}), httpsOnly: true }));
   await assert.rejects(strict.get('http://club.example/', { robots: false }), (e) => e.kind === 'blocked');
   await assert.rejects(strict.get('https://club.example:8443/', { robots: false }), (e) => e.kind === 'blocked');
+});
+
+test('a 429 names the limit it ran into, without the quota left, the wait or the partition key', async () => {
+  // live 2026-11-30, www.mytischtennis.de
+  const headers = { ratelimit: '"360-in-30min"; r=0; t=1565', 'ratelimit-policy': '"360-in-30min"; q=360; w=1800; pk=:Y2VlNTA0OWI3YjNh:', 'retry-after': '1565' };
+  const net = createNet(quiet({ fetchImpl: fakeFetch({
+    'https://tt.example/feed.ics': new Response('', { status: 429, statusText: 'Too Many Requests', headers }),
+    'https://plain.example/feed.ics': new Response('', { status: 429, statusText: 'Too Many Requests' }),
+  }) }));
+  await assert.rejects(net.get('https://tt.example/feed.ics', { robots: false }), (e) => e.message === 'HTTP 429 Too Many Requests (limit "360-in-30min"; q=360; w=1800)');
+  await assert.rejects(net.get('https://plain.example/feed.ics', { robots: false }), (e) => e.message === 'HTTP 429 Too Many Requests');
+  assert.equal(limitNote(new Headers({ 'ratelimit-policy': `x\u00e4\u0007${'y'.repeat(500)}` })).length, ' (limit )'.length + 80);
 });
 
 test('robots.txt: own group beats *, longest match wins, Allow wins ties, $ anchors', () => {
