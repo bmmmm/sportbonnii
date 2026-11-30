@@ -2,7 +2,27 @@
 // robots.txt, per-host spacing, encoding sniff.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createNet, hostLooksPrivate, ipLooksPrivate, parseRobots, robotsAllows, NetError } from '../pipeline/net.mjs';
+import { createNet, hostLooksPrivate, ipLooksPrivate, parseRobots, robotsAllows, ruleMatches, NetError } from '../pipeline/net.mjs';
+
+test('robots.txt patterns are walked, not compiled: wildcards, the end anchor, a hostile rule', () => {
+  const m = (path, pattern) => ruleMatches(path, pattern);
+  assert.equal(m('/events/list', '/events'), true, 'a prefix');
+  assert.equal(m('/a/x/b/y', '/a/*/b'), true);
+  assert.equal(m('/a/b', '/a/*/b'), false);
+  assert.equal(m('/index.php', '/*.php$'), true);
+  assert.equal(m('/index.php5', '/*.php$'), false);
+  assert.equal(m('/abc', '/abc$'), true);
+  assert.equal(m('/abcd', '/abc$'), false);
+  assert.equal(m('/ab', '/ab*b$'), false, 'the pieces do not overlap');
+  assert.equal(m('/abb', '/ab*b$'), true);
+  assert.equal(m('/a.b', '/a.b'), true);
+  assert.equal(m('/axb', '/a.b'), false, 'a dot is a dot');
+  assert.equal(m('/x', '*'), true);
+  assert.equal(m('/x', '$'), false);
+  // Compiled to a regular expression, this rule outlasts the run on this path.
+  assert.equal(m(`/${'a'.repeat(5000)}`, `/${'*a'.repeat(40)}*b`), false);
+  assert.equal(robotsAllows(parseRobots(`User-agent: *\nDisallow: /${'*a'.repeat(40)}*b\n`), `/${'a'.repeat(5000)}`), true);
+});
 
 const PUBLIC = async () => [{ address: '93.184.216.34', family: 4 }];
 

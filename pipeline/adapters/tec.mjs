@@ -33,11 +33,14 @@ function parsePage(body) {
   return parsed;
 }
 
-function sameOrigin(candidate, base) {
+/** The next page's URL when it stays on the source's site; www.bthv.de and bthv.de are one (the API names itself without www). */
+export function sameOrigin(candidate, base) {
   try {
     const next = new URL(candidate, base);
+    const from = new URL(base);
     if (next.protocol !== 'https:' && next.protocol !== 'http:') return null;
-    return next.origin === new URL(base).origin ? next.toString() : null;
+    const bare = (u) => u.hostname.toLowerCase().replace(/^www\./, '');
+    return next.protocol === from.protocol && next.port === from.port && bare(next) === bare(from) ? next.toString() : null;
   } catch {
     return null;
   }

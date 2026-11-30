@@ -3,19 +3,20 @@
 // and each item page's schema.org JSON-LD supplies the event. The XML is read
 // with a few regular expressions instead of fast-xml-parser: only <item>/<entry>
 // links and dates are needed.
-import { decodeEntities, createWarningSink } from '../text.mjs';
+import { decodeEntities, createWarningSink, elementsOf, tagsOf } from '../text.mjs';
 import { extractJsonLdEvents } from './jsonld.mjs';
 import { NetError } from '../net.mjs';
 
 export const MAX_ITEMS = 25;
 const ITEM_BUDGET_MS = 120_000;
 
-const blocks = (xml, tag) => [...xml.matchAll(new RegExp(`<${tag}\\b[^>]*>([\\s\\S]*?)<\\/${tag}>`, 'gi'))].map((m) => m[1]);
+// elementsOf reads in linear time; a pattern <tag[^>]*>…</tag> does not on a body of unclosed tags.
+const blocks = (xml, tag) => elementsOf(xml, tag).map((e) => e.body);
 
 function textOf(xml, tag) {
-  const m = new RegExp(`<${tag}\\b[^>]*>([\\s\\S]*?)<\\/${tag}>`, 'i').exec(xml);
-  if (!m) return null;
-  const inner = m[1].replace(/^\s*<!\[CDATA\[([\s\S]*?)\]\]>\s*$/, '$1');
+  const first = elementsOf(xml, tag)[0];
+  if (!first) return null;
+  const inner = first.body.replace(/^\s*<!\[CDATA\[([\s\S]*?)\]\]>\s*$/, '$1');
   return decodeEntities(inner).trim() || null;
 }
 
@@ -32,15 +33,15 @@ export function feedItems(xml) {
     return blocks(body, 'item').map((item) => {
       let link = textOf(item, 'link');
       if (!link) {
-        const guid = /<guid\b([^>]*)>([\s\S]*?)<\/guid>/i.exec(item);
-        if (guid && /isPermaLink\s*=\s*["']true["']/i.test(guid[1])) link = decodeEntities(guid[2]).trim();
+        const guid = elementsOf(item, 'guid')[0];
+        if (guid && /isPermaLink\s*=\s*["']true["']/i.test(guid.tag)) link = decodeEntities(guid.body).trim();
       }
       return { link, title: textOf(item, 'title'), publishedMs: dateMs(textOf(item, 'pubDate')) };
     });
   }
   if (/<feed\b/i.test(body)) {
     return blocks(body, 'entry').map((entry) => {
-      const links = [...entry.matchAll(/<link\b[^>]*>/gi)].map((m) => ({ href: attr(m[0], 'href'), rel: attr(m[0], 'rel') }));
+      const links = [...tagsOf(entry)].filter(({ tag }) => /^<link(?![\w:-])/i.test(tag)).map(({ tag }) => ({ href: attr(tag, 'href'), rel: attr(tag, 'rel') }));
       const chosen = links.find((l) => l.rel === 'alternate') ?? links.find((l) => l.rel === null) ?? links[0];
       return { link: chosen?.href ?? null, title: textOf(entry, 'title'), publishedMs: dateMs(textOf(entry, 'updated') ?? textOf(entry, 'published')) };
     });

@@ -9,6 +9,7 @@ import * as jsonld from '../pipeline/adapters/jsonld.mjs';
 import * as rss from '../pipeline/adapters/rss.mjs';
 import { toBerlinIso } from '../pipeline/tz.mjs';
 import { NetError } from '../pipeline/net.mjs';
+import { htmlToText, decodeEntities, MAX_MARKUP } from '../pipeline/text.mjs';
 import { normalizeEvent, buildContext } from '../pipeline/model.mjs';
 import { loadRegistry } from '../pipeline/registry.mjs';
 
@@ -245,4 +246,36 @@ test('rss: Atom entries and an unknown format', () => {
   const atom = '<feed xmlns="http://www.w3.org/2005/Atom"><entry><title>A</title><link rel="self" href="https://c.example/self"/><link rel="alternate" href="https://c.example/a"/><updated>2026-10-01T10:00:00Z</updated></entry></feed>';
   assert.deepEqual(rss.feedItems(atom).map((i) => i.link), ['https://c.example/a']);
   assert.throws(() => rss.feedItems('<html></html>'), /unrecognised feed format/);
+});
+
+test('tec: the API naming itself without www is the same site; another host, scheme or port is not', async () => {
+  // live 2026-11-30: the registry names www.bthv.de, its API answers with links on bthv.de
+  const page = JSON.parse(fx('tec/bsvroleber.json'));
+  const second = { ...page, events: [{ ...page.events[0], global_id: 'second', id: 999001 }] };
+  const ctx = ctxFor((url) => JSON.stringify(url.includes('page=2') ? second : { ...page, next_rest_url: 'https://club.example/wp-json/tribe/events/v1/events?page=2' }));
+  const r = await tec.fetchEvents({ url: 'https://www.club.example/wp-json/tribe/events/v1/events' }, ctx);
+  assert.equal(ctx.calls.length, 2);
+  assert.equal(r.partial, undefined);
+  assert.equal(r.events.length, 2);
+  const base = 'https://www.club.example/wp-json/';
+  assert.equal(tec.sameOrigin('https://club.example/x', base), 'https://club.example/x');
+  assert.equal(tec.sameOrigin('/x?page=2', base), 'https://www.club.example/x?page=2');
+  for (const off of ['http://club.example/x', 'https://club.example:8443/x', 'https://evil.example/x', 'https://www.club.example.evil.example/x', 'https://wwwclub.example/x', 'javascript:alert(1)']) {
+    assert.equal(tec.sameOrigin(off, base), null, off);
+  }
+});
+
+test('markup from anyone is read in one pass: unclosed tags, comments and scripts by the thousand', () => {
+  const many = (s) => s.repeat(60_000);
+  assert.deepEqual(jsonld.ldJsonBlocks(many('<script ')), []);
+  assert.deepEqual(jsonld.ldJsonBlocks(many('<script type="application/ld+json">')), []);
+  assert.deepEqual(jsonld.ldJsonBlocks('<SCRIPT type=\'application/ld+json\' id="x">{"a":1}</script><script>var x</script><script type="application/ld+json">[2]</SCRIPT>'), ['{"a":1}', '[2]']);
+  assert.deepEqual(jsonld.extractJsonLdEvents(`<script type="application/ld+json">${many('<!--')}</script>`, 'https://c.example/').events, []);
+  const event = '{"@context":"https://schema.org","@type":"Event","name":"Lauf","startDate":"2026-12-05T10:00:00+01:00"}';
+  assert.equal(jsonld.extractJsonLdEvents(`<script type="application/ld+json"><!-- a --> ${event} <!-- b --></script>`, 'https://c.example/').events.length, 1);
+  assert.deepEqual(rss.feedItems(`<rss><channel>${many('<item><link>')}</channel></rss>`), []);
+  assert.deepEqual(rss.feedItems(`<rss><channel>${many('<item ')}</channel></rss>`), []);
+  assert.equal(htmlToText(many('<script ')).length <= MAX_MARKUP, true);
+  assert.equal(htmlToText('<p>Ein<br>Zwei</p><script>x()</script><style>p{}</style> &amp; drei'), 'Ein\nZwei\n& drei');
+  assert.equal(decodeEntities('&constructor; &toString; &amp; &hasOwnProperty;'), '&constructor; &toString; & &hasOwnProperty;');
 });

@@ -188,11 +188,25 @@ export function parseRobots(text) {
   return chosen.flatMap((g) => g.rules);
 }
 
-function ruleMatches(path, pattern) {
+/**
+ * A robots.txt path pattern against a path: a prefix match, `*` for any run, a trailing `$` for the end.
+ * Walked piece by piece, each at its first place — a compiled `.*` pattern backtracks without bound on
+ * "/*a*a*a*a*b" (the host writes both the rule and the path).
+ */
+export function ruleMatches(path, pattern) {
   const anchored = pattern.endsWith('$');
-  const body = anchored ? pattern.slice(0, -1) : pattern;
-  const re = new RegExp('^' + body.split('*').map((s) => s.replace(/[.+?^${}()|[\]\\]/g, '\\$&')).join('.*') + (anchored ? '$' : ''));
-  return re.test(path);
+  const pieces = (anchored ? pattern.slice(0, -1) : pattern).split('*');
+  if (!path.startsWith(pieces[0])) return false;
+  if (pieces.length === 1) return !anchored || path.length === pieces[0].length;
+  let at = pieces[0].length;
+  const last = pieces.length - 1;
+  for (let i = 1; i < last; i++) {
+    const found = path.indexOf(pieces[i], at);
+    if (found === -1) return false;
+    at = found + pieces[i].length;
+  }
+  // The last piece: anywhere after the others, or at the very end when anchored.
+  return anchored ? path.length - pieces[last].length >= at && path.endsWith(pieces[last]) : path.indexOf(pieces[last], at) !== -1;
 }
 
 /** Longest matching rule wins; on a tie Allow wins; no match allows. */

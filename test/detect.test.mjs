@@ -89,6 +89,27 @@ test('WordPress without TEC: a Google Calendar embed wins, the TEC-style .ics ex
   assert.equal((await detectSource('https://wp.example/', { net: plain })).type, 'rss', 'falls through to the feed');
 });
 
+test('WordPress linking a calendar on another host: that one is taken, the site\'s own export is not', async () => {
+  const net = fakeNet({ 'https://wp.example/': `${WP_HEAD}<a href="/events/?ical=1">x.ics</a><a href="https://calendar.google.com/calendar/ical/abc%40group.calendar.google.com/public/basic.ics">Kalender abonnieren</a></body></html>` });
+  const r = await detectSource('https://wp.example/', { net });
+  assert.deepEqual([r.type, r.url], ['ical', 'https://calendar.google.com/calendar/ical/abc%40group.calendar.google.com/public/basic.ics']);
+});
+
+test('a hostile page gets a diagnosis: unclosed tags by the thousand, a broken escape, a throwing reader', async () => {
+  for (const piece of ['<meta ', '<a ', '<script ', '<link href="x" ', '<meta name="generator" ']) {
+    const r = await detectSource('https://h.example/', { net: fakeNet({ 'https://h.example/': `<!doctype html><html><body>${piece.repeat(60_000)}</body></html>` }) });
+    assert.equal(r.ok, false, piece);
+  }
+  const embed = '<html><body><iframe src="https://calendar.google.com/calendar/embed?src=%E0%A4%A"></iframe></body></html>';
+  const broken = await detectSource('https://h.example/', { net: fakeNet({ 'https://h.example/': embed }) });
+  assert.equal(broken.ok, false);
+  assert.match(broken.diagnosis, /./);
+  // A body that is no string breaks the reading itself: still an answer, never a rejection.
+  const odd = await detectSource('https://h.example/', { net: { get: async (url) => ({ body: { length: 10_000 }, url, status: 200 }) } });
+  assert.equal(odd.ok, false);
+  assert.match(odd.diagnosis, /could not read/);
+});
+
 test('a non-WordPress page: linked iCal export, then JSON-LD, then RSS, else a diagnosis', async () => {
   const ics = fakeNet({ 'https://c.example/t': '<html><body><a href="webcal://c.example/a.ics">Abo</a><a href="/b.ics">B</a></body></html>' });
   const r = await detectSource('https://c.example/t', { net: ics });

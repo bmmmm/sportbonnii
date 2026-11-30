@@ -6,10 +6,25 @@
 // One rule differs from the port, consistent with the iCal adapter: a
 // datetime without zone means local time at the venue, which for this site
 // is Europe/Berlin wall clock (scalendarii pinned it to UTC).
-import { htmlToText, safeHttpUrl, singleLineText, createWarningSink } from '../text.mjs';
+import { htmlToText, safeHttpUrl, singleLineText, createWarningSink, elementsOf } from '../text.mjs';
 import { BERLIN, zonedToUtc } from '../tz.mjs';
 
-const LD_JSON_SCRIPT_RE = /<script\b[^>]*\btype\s*=\s*["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script\s*>/gi;
+const LD_JSON_TYPE = /\btype\s*=\s*["']application\/ld\+json["']/i;
+/** `text` without its <!-- … --> comments; one that never closes stays. */
+function withoutComments(text) {
+  let out = '';
+  let at = 0;
+  for (;;) {
+    const open = text.indexOf('<!--', at);
+    const close = open === -1 ? -1 : text.indexOf('-->', open + 4);
+    if (close === -1) return out + text.slice(at);
+    out += text.slice(at, open);
+    at = close + 3;
+  }
+}
+
+/** The texts of a page's ld+json scripts (linear in the page: text.mjs elementsOf). */
+export const ldJsonBlocks = (html) => elementsOf(html, 'script').filter((e) => LD_JSON_TYPE.test(e.tag)).map((e) => e.body);
 export const EVENT_SUBTYPES = new Set(['Festival', 'Hackathon', 'CourseInstance', 'ScreeningEvent']);
 const MAX_CONTAINER_DEPTH = 16;
 
@@ -111,14 +126,13 @@ function tagsOf(node) {
 export function extractJsonLdEvents(html, pageUrl) {
   const warnings = createWarningSink();
   const nodes = [];
-  for (const match of html.matchAll(LD_JSON_SCRIPT_RE)) {
-    const raw = match[1] ?? '';
+  for (const raw of ldJsonBlocks(html)) {
     let parsed;
     try {
       parsed = JSON.parse(raw);
     } catch (e) {
       try {
-        parsed = JSON.parse(raw.replace(/<!--[\s\S]*?-->/g, ''));
+        parsed = JSON.parse(withoutComments(raw));
       } catch {
         warnings.push(`skipped malformed ld+json block: ${e.message}`);
         continue;
