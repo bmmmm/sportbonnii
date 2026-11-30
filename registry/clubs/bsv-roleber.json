@@ -38,6 +38,7 @@
       "url": "https://www.basketball-bund.net/servlet/KalenderDienst?typ=2&liga_id=54579&ms_liga_id=451261&spt=-1"
     },
     {
+      "fallback": "2026-11-30",
       "id": "spiele-tischtennis",
       "kind": "spiel",
       "note": "myTischtennis calendar export (its webcal button), Erwachsene I+II; at most 2 teamIds per URL, the ids change each season (click-TT has no ICS)",

@@ -52,6 +52,23 @@ alongside the URL. End-of-schedule and empty-delivery warnings are advisory;
 off-season calendars can legitimately have no future games. `expectEmpty`
 suppresses those warnings only when that emptiness is intentional.
 
+## Fallback copies
+
+mytischtennis.de refuses the address the site is built from (HTTP 429 on
+every run since 2026-11-04) and serves any other at once. Its two schedules
+therefore keep a copy in `registry/fallback/`; the build reads it only when
+the source fails and names the copy's day in the club directory. A daily
+scheduled task refreshes them from a machine the source serves; by hand, in
+a clean checkout of main:
+
+```sh
+scripts/refresh-fallback.sh
+```
+
+It commits and pushes only when a date changed or the copy is a week old.
+
+A new team id means a new first copy: `pnpm run fallback <owner>/<source>`.
+
 Warnings live in `meta.json`, not in `status.json`: advancing the clock
 must not change an otherwise unchanged source's validators or content date.
 They are recalculated after every run, including conditional HTTP 304 runs.

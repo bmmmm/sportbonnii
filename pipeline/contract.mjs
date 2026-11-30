@@ -185,7 +185,7 @@ export function checkSiteData(texts) {
   if ('warnings' in meta) {
     if (!Array.isArray(meta.warnings)) errs.push('meta.json: warnings must be a list');
     else for (const w of meta.warnings) {
-      if (!w || !sourceKeys.has(w.source) || !['review', 'empty', 'ending'].includes(w.code) || !isText(w.message)) errs.push('meta.json: a warning needs a known source, code and message');
+      if (!w || !sourceKeys.has(w.source) || !['review', 'empty', 'ending', 'fallback'].includes(w.code) || !isText(w.message)) errs.push('meta.json: a warning needs a known source, code and message');
     }
   }
 

@@ -17,6 +17,8 @@ pnpm run serve            # python3 scripts/serve.py 8765 site → http://127.0.
 pnpm run gate:browser     # headless Chrome over CDP on the fixture snapshot — local, unsandboxed
 pnpm run detect <url>     # prints a registry source entry for any club URL — unsandboxed
 pnpm run registry:fmt     # rewrite registry/**/*.json canonically, validate, regenerate docs/vereine.md
+pnpm run fallback         # refresh the fallback copies the registry names (or `<owner>/<source>`) — unsandboxed
+scripts/refresh-fallback.sh   # the same on a clean main, then test, commit and push (`--dry-run`: no commit) — unsandboxed
 ```
 
 pnpm only (preinstall guard); `pnpm add <pkg>@latest`; the 3-day release
@@ -133,7 +135,19 @@ store index — run installs unsandboxed.
   with the intake).
 - `pipeline/health.mjs` — advisory empty/ending schedule and `reviewAfter`
   warnings, recalculated on every run (including 304), in meta.json and the
-  CI summary; the club directory shows them beside the source.
+  CI summary; the club directory shows them beside the source. A source read
+  from its fallback copy gets `fallback` instead, with the copy's day.
+- `pipeline/fallback.mjs` + `registry/fallback/<owner>/<source>.ics` — the
+  answer of a source that refuses the build's address, kept in the registry
+  (`fallback`: the day it was taken; iCal sources only). The run asks the
+  source first and reads the copy only when that fails — never for a blocked
+  address; the source's state is then ok, and the warning says which day is
+  shown. The validator refuses a `fallback` without its file and a file
+  without its source. `pnpm run fallback` writes both, and nothing when the
+  answer holds no date in the window — nor when its dates equal the copy's
+  and that copy is under `KEEP_DAYS` (7) old. `scripts/refresh-fallback.sh`
+  is the scheduled form: fast-forward main from every remote, refresh, and
+  only when the registry changed test, commit and push; no force, no merge.
 - `site/` — shipped byte for byte: `index.html`, `404.html`, `style.css`,
   `app.js` (wiring), `data.js` (the only `fetch`), `state.js` (hash codec,
   filters, chip counts, sole `history` writer; the search via `clipQuery` —
@@ -222,6 +236,16 @@ store index — run installs unsandboxed.
   (`upgradeLegacyEvent` in run.mjs), so `changed` moves once for a source
   whose kind needs its tags or the source's `kind`; one without `home` gets
   it from `homeGame` as in a fresh run.
+- A fallback copy is as old as its last refresh: a match moved since then
+  shows its old time until `scripts/refresh-fallback.sh` runs from an address
+  the source serves (not a GitHub runner; a daily scheduled task on the
+  maintainer's machine does it). The day beside the source is the day the
+  copy was written, so it may trail the last check by up to `KEEP_DAYS`.
+  Live 2026-11-30: mytischtennis.de answers the Pages runner with 429 on
+  every run since 2026-11-04 and any other address at once — the two
+  `spiele-tischtennis` sources keep a copy. The feed issues new UIDs and
+  stamps per request; a refresh compares the dates without them, and the
+  dates' ids do not depend on them (`uid: start-title`).
 - An event's id (`sha256(source, uid, recurrenceId)`) must survive a
   re-fetch: `changed` and the UIDs of our own feeds are made from it. A feed
   whose UIDs do not last gets `uid` in the registry (live 2026-11-30: FuPa

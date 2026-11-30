@@ -5,7 +5,7 @@ import { addDays } from './tz.mjs';
 export const NOTICE_DAYS = 30;
 
 /** Advisory warnings; a season ending is not a failed fetch and never drops dates. */
-export function sourceWarnings({ registry, events, status, today }) {
+export function sourceWarnings({ registry, events, status, today, fallbacks = new Map() }) {
   const bySource = new Map();
   for (const e of events) {
     const delivery = bySource.get(e.source) ?? { dates: [], count: 0 };
@@ -19,7 +19,11 @@ export function sourceWarnings({ registry, events, status, today }) {
     const key = `${owner.id}/${source.id}`;
     if (source.enabled === false || owner.active === false) continue;
     let warning;
-    if (source.reviewAfter && source.reviewAfter <= soon) {
+    // The source did not answer and its dates come from the copy in the registry: that is what a visitor must know first.
+    if (fallbacks.has(key)) {
+      const [y, m, d] = source.fallback.split('-');
+      warning = { code: 'fallback', message: `Quelle nicht erreichbar (${fallbacks.get(key)}). Gezeigt wird der Stand vom ${d}.${m}.${y}.` };
+    } else if (source.reviewAfter && source.reviewAfter <= soon) {
       warning = { code: 'review', message: `Kalender zum Saisonwechsel prüfen (Prüftermin: ${source.reviewAfter}).` };
     } else if (status[key]?.state === 'ok' && !source.expectEmpty) {
       // Delivered count includes dedup losers; their absence in events.json is not an empty delivery.

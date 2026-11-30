@@ -24,6 +24,7 @@
       "url": "https://www.ssfbonn.de/ajax-cms?moduleId=148&request=loadSpecialCalendarSource&loadBy=calendar&calendarId=37"
     },
     {
+      "fallback": "2026-11-30",
       "id": "spiele-tischtennis",
       "kind": "spiel",
       "note": "myTischtennis calendar export (its webcal button), Erwachsene I+II; team ids from /api/ttr/teams?clubNumber=22106&organization=WTTV — at most 2 per URL, they change each season",

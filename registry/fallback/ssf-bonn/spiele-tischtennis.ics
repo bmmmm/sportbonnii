@@ -1,0 +1,488 @@
+BEGIN:VCALENDAR
+VERSION:2.0
+PRODID:-//sebbo.net//ical-generator//EN
+URL:https://www.mytischtennis.de/community/exportICSCalendar?teamIds=31057
+ 22%2C3105272
+NAME:Termine von SSF Bonn und SSF Bonn II
+X-WR-CALNAME:Termine von SSF Bonn und SSF Bonn II
+BEGIN:VTIMEZONE
+TZID:Europe/Berlin
+BEGIN:STANDARD
+DTSTART:19701025T030000
+RRULE:FREQ=YEARLY;BYDAY=-1SU;BYMONTH=10
+TZOFFSETFROM:+0200
+TZOFFSETTO:+0100
+TZNAME:CET
+END:STANDARD
+BEGIN:DAYLIGHT
+DTSTART:19700329T020000
+RRULE:FREQ=YEARLY;BYDAY=-1SU;BYMONTH=3
+TZOFFSETFROM:+0100
+TZOFFSETTO:+0200
+TZNAME:CEST
+END:DAYLIGHT
+END:VTIMEZONE
+BEGIN:VEVENT
+UID:2da8392c-1d60-4b15-bff9-61de84628bfb
+SEQUENCE:0
+DTSTAMP:20261130T115103Z
+DTSTART;TZID=Europe/Berlin:20260912T180000
+DTEND;TZID=Europe/Berlin:20260912T210500
+SUMMARY:SSF Bonn vs TTC DJK Hennef (ELL)
+LOCATION:Heinrich-Hertz-Europakolleg (linke Halle\, früher Jahnschule)\, 
+ Herseler Str. 5\, 53117 Bonn\, Deutschland
+DESCRIPTION:Vorrunde
+END:VEVENT
+BEGIN:VEVENT
+UID:992c516b-377f-427f-a761-d47dbe17b8f8
+SEQUENCE:0
+DTSTAMP:20261130T115103Z
+DTSTART;TZID=Europe/Berlin:20260927T150000
+DTEND;TZID=Europe/Berlin:20260927T181300
+SUMMARY:TFG Nippes vs SSF Bonn (ELL)
+LOCATION:Edith-Stein-Schule Interimstandort\, Niehler Kirchweg 120a (im To
+ ni-Steingass-Park\, Fußweg Hans-Knipp-Weg\, keine Autoparkplätze an der 
+ Halle)\, 50733 Köln\, Deutschland
+DESCRIPTION:Vorrunde
+END:VEVENT
+BEGIN:VEVENT
+UID:24df2531-7ec7-4618-9af4-ac63f09d44de
+SEQUENCE:0
+DTSTAMP:20261130T115103Z
+DTSTART;TZID=Europe/Berlin:20261003T180000
+DTEND;TZID=Europe/Berlin:20261003T213000
+SUMMARY:SSF Bonn vs TTC BW Brühl-Vochem (ELL)
+LOCATION:Heinrich-Hertz-Europakolleg (linke Halle\, früher Jahnschule)\, 
+ Herseler Str. 5\, 53117 Bonn\, Deutschland
+DESCRIPTION:Vorrunde
+END:VEVENT
+BEGIN:VEVENT
+UID:066d9a93-21e3-4911-8e0a-6cced44c7b67
+SEQUENCE:0
+DTSTAMP:20261130T115103Z
+DTSTART;TZID=Europe/Berlin:20261011T110000
+DTEND;TZID=Europe/Berlin:20261011T140000
+SUMMARY:TV Dellbrück III vs SSF Bonn (ELL)
+LOCATION:Carl-Diem-Turnhalle\, Mielenforster Str.40 (Eingang Grafenmühlen
+ weg)\, 51069 Köln\, Deutschland
+DESCRIPTION:Vorrunde
+END:VEVENT
+BEGIN:VEVENT
+UID:1be6a2d2-eb28-4269-a01e-55d806bb809e
+SEQUENCE:0
+DTSTAMP:20261130T115103Z
+DTSTART;TZID=Europe/Berlin:20261017T170000
+DTEND;TZID=Europe/Berlin:20261017T200000
+SUMMARY:HSG Siebengebirge-Thomasberg vs SSF Bonn (ELL)
+LOCATION:Turnhalle Thomasberg\, Am Limperichsberg 16\, 53639  Königswinte
+ r-Thomasberg\, Deutschland
+DESCRIPTION:Vorrunde
+END:VEVENT
+BEGIN:VEVENT
+UID:9dd52ac8-28d6-4bdf-afaa-a1226b5cc209
+SEQUENCE:0
+DTSTAMP:20261130T115103Z
+DTSTART;TZID=Europe/Berlin:20261114T183000
+DTEND;TZID=Europe/Berlin:20261114T213000
+SUMMARY:DJK Eintracht Eitorf vs SSF Bonn (ELL)
+LOCATION:Grundschule Mühleip\, Linkenbacher Str. 13\, 53783 Eitorf-Mühle
+ ip\, Deutschland
+DESCRIPTION:Vorrunde
+END:VEVENT
+BEGIN:VEVENT
+UID:c1c6a51b-f4a1-48a8-9729-e7c0bb2cbb38
+SEQUENCE:0
+DTSTAMP:20261130T115103Z
+DTSTART;TZID=Europe/Berlin:20261115T140000
+DTEND;TZID=Europe/Berlin:20261115T183000
+SUMMARY:SSF Bonn vs CTTF Bonn (ELL)
+LOCATION:Heinrich-Hertz-Europakolleg (linke Halle\, früher Jahnschule)\, 
+ Herseler Str. 5\, 53117 Bonn\, Deutschland
+DESCRIPTION:Vorrunde
+END:VEVENT
+BEGIN:VEVENT
+UID:e2c938e8-f29e-47d6-b017-b7e11dacb4b6
+SEQUENCE:0
+DTSTAMP:20261130T115103Z
+DTSTART;TZID=Europe/Berlin:20261121T190000
+DTEND;TZID=Europe/Berlin:20261121T221000
+SUMMARY:SSF Bonn vs FC Junkersdorf (ELL)
+LOCATION:Heinrich-Hertz-Europakolleg (linke Halle\, früher Jahnschule)\, 
+ Herseler Str. 5\, 53117 Bonn\, Deutschland
+DESCRIPTION:Vorrunde
+END:VEVENT
+BEGIN:VEVENT
+UID:9a4e7866-822d-4991-bde9-e720b5a59554
+SEQUENCE:0
+DTSTAMP:20261130T115103Z
+DTSTART;TZID=Europe/Berlin:20261128T183000
+DTEND;TZID=Europe/Berlin:20261128T213000
+SUMMARY:TV Dellbrück II vs SSF Bonn (ELL)
+LOCATION:Carl-Diem-Turnhalle\, Mielenforster Str.40 (Eingang Grafenmühlen
+ weg)\, 51069 Köln\, Deutschland
+DESCRIPTION:Vorrunde
+END:VEVENT
+BEGIN:VEVENT
+UID:69829fe6-4dd9-47c0-a8ee-17a3566f4050
+SEQUENCE:0
+DTSTAMP:20261130T115103Z
+DTSTART;TZID=Europe/Berlin:20261211T200000
+DTEND;TZID=Europe/Berlin:20261211T230000
+SUMMARY:SSF Bonn vs DJK spinfactory Köln II (ELL)
+LOCATION:Heinrich-Hertz-Europakolleg (linke Halle\, früher Jahnschule)\, 
+ Herseler Str. 5\, 53117 Bonn\, Deutschland
+DESCRIPTION:Vorrunde
+END:VEVENT
+BEGIN:VEVENT
+UID:082ab4ab-2136-44a2-aeec-d2d218ae4d6e
+SEQUENCE:0
+DTSTAMP:20261130T115103Z
+DTSTART;TZID=Europe/Berlin:20270109T180000
+DTEND;TZID=Europe/Berlin:20270109T210000
+SUMMARY:SSF Bonn vs TFG Nippes (ELL)
+LOCATION:Heinrich-Hertz-Europakolleg (linke Halle\, früher Jahnschule)\, 
+ Herseler Str. 5\, 53117 Bonn\, Deutschland
+DESCRIPTION:Rückrunde
+END:VEVENT
+BEGIN:VEVENT
+UID:e742a69d-677f-401c-a2ea-141290f97f8d
+SEQUENCE:0
+DTSTAMP:20261130T115103Z
+DTSTART;TZID=Europe/Berlin:20270123T183000
+DTEND;TZID=Europe/Berlin:20270123T213000
+SUMMARY:TTC DJK Hennef vs SSF Bonn (ELL)
+LOCATION:Gesamtschule West\, Hennef\, Wehrstr. 80\, Am Helenenstift (Parkp
+ latz)\, 53773 Hennef\, Deutschland
+DESCRIPTION:Rückrunde
+END:VEVENT
+BEGIN:VEVENT
+UID:a015a4e6-6a74-428e-b291-1ba171ef8c9e
+SEQUENCE:0
+DTSTAMP:20261130T115103Z
+DTSTART;TZID=Europe/Berlin:20270213T173000
+DTEND;TZID=Europe/Berlin:20270213T203000
+SUMMARY:TTC BW Brühl-Vochem vs SSF Bonn (ELL)
+LOCATION:Grundschule Brühl-Vochem\, St.-Albert-Str. 2\, 50321 Brühl\, De
+ utschland
+DESCRIPTION:Rückrunde
+END:VEVENT
+BEGIN:VEVENT
+UID:ca00aa93-0a75-441f-a34f-9c6b6cf463c8
+SEQUENCE:0
+DTSTAMP:20261130T115103Z
+DTSTART;TZID=Europe/Berlin:20270220T180000
+DTEND;TZID=Europe/Berlin:20270220T210000
+SUMMARY:SSF Bonn vs TV Dellbrück III (ELL)
+LOCATION:Heinrich-Hertz-Europakolleg (linke Halle\, früher Jahnschule)\, 
+ Herseler Str. 5\, 53117 Bonn\, Deutschland
+DESCRIPTION:Rückrunde
+END:VEVENT
+BEGIN:VEVENT
+UID:c41ea060-57f1-4484-9b09-2cf92c4b2ebe
+SEQUENCE:0
+DTSTAMP:20261130T115103Z
+DTSTART;TZID=Europe/Berlin:20270227T180000
+DTEND;TZID=Europe/Berlin:20270227T210000
+SUMMARY:SSF Bonn vs HSG Siebengebirge-Thomasberg (ELL)
+LOCATION:Heinrich-Hertz-Europakolleg (linke Halle\, früher Jahnschule)\, 
+ Herseler Str. 5\, 53117 Bonn\, Deutschland
+DESCRIPTION:Rückrunde
+END:VEVENT
+BEGIN:VEVENT
+UID:f8d338f0-bf60-43af-90e5-6a4d0c389dc5
+SEQUENCE:0
+DTSTAMP:20261130T115103Z
+DTSTART;TZID=Europe/Berlin:20270306T183000
+DTEND;TZID=Europe/Berlin:20270306T213000
+SUMMARY:CTTF Bonn vs SSF Bonn (ELL)
+LOCATION:Sporthalle Sternenburgstraße\, Sternenburgstr. 75\, 53115 Bonn\,
+  Deutschland
+DESCRIPTION:Rückrunde
+END:VEVENT
+BEGIN:VEVENT
+UID:29d3c4b2-cae0-4bcd-af83-2fa898863107
+SEQUENCE:0
+DTSTAMP:20261130T115103Z
+DTSTART;TZID=Europe/Berlin:20270313T180000
+DTEND;TZID=Europe/Berlin:20270313T210000
+SUMMARY:SSF Bonn vs DJK Eintracht Eitorf (ELL)
+LOCATION:Heinrich-Hertz-Europakolleg (linke Halle\, früher Jahnschule)\, 
+ Herseler Str. 5\, 53117 Bonn\, Deutschland
+DESCRIPTION:Rückrunde
+END:VEVENT
+BEGIN:VEVENT
+UID:9cdb4737-bef7-4b8c-ba18-05523ffa8aba
+SEQUENCE:0
+DTSTAMP:20261130T115103Z
+DTSTART;TZID=Europe/Berlin:20270320T183000
+DTEND;TZID=Europe/Berlin:20270320T213000
+SUMMARY:FC Junkersdorf vs SSF Bonn (ELL)
+LOCATION:Ildefons-Herwegen-Schule\, Kirchweg 136\, 50858 Köln-Junkersdorf
+ \, Deutschland
+DESCRIPTION:Rückrunde
+END:VEVENT
+BEGIN:VEVENT
+UID:1161a08b-a375-431c-8c6b-3804d875e705
+SEQUENCE:0
+DTSTAMP:20261130T115103Z
+DTSTART;TZID=Europe/Berlin:20270410T180000
+DTEND;TZID=Europe/Berlin:20270410T210000
+SUMMARY:SSF Bonn vs TV Dellbrück II (ELL)
+LOCATION:Heinrich-Hertz-Europakolleg (linke Halle\, früher Jahnschule)\, 
+ Herseler Str. 5\, 53117 Bonn\, Deutschland
+DESCRIPTION:Rückrunde
+END:VEVENT
+BEGIN:VEVENT
+UID:228fecd9-10b3-4a76-a686-d27331b00c68
+SEQUENCE:0
+DTSTAMP:20261130T115103Z
+DTSTART;TZID=Europe/Berlin:20270417T180000
+DTEND;TZID=Europe/Berlin:20270417T210000
+SUMMARY:DJK spinfactory Köln II vs SSF Bonn (ELL)
+LOCATION:IGIS Köln - Gesamtschule Innenstadt\, Severinswall 40a\, 50678 K
+ öln\, Deutschland
+DESCRIPTION:Rückrunde
+END:VEVENT
+BEGIN:VEVENT
+UID:7dc5663d-4841-4b97-93ab-169c51246240
+SEQUENCE:0
+DTSTAMP:20261130T115103Z
+DTSTART;TZID=Europe/Berlin:20260911T200000
+DTEND;TZID=Europe/Berlin:20260911T230000
+SUMMARY:SSF Bonn II vs TTC GW Fritzdorf (E1BL)
+LOCATION:Heinrich-Hertz-Europakolleg (linke Halle\, früher Jahnschule)\, 
+ Herseler Str. 5\, 53117 Bonn\, Deutschland
+DESCRIPTION:Vorrunde
+END:VEVENT
+BEGIN:VEVENT
+UID:840cf819-a27c-455b-a339-de0bb94d1a16
+SEQUENCE:0
+DTSTAMP:20261130T115103Z
+DTSTART;TZID=Europe/Berlin:20261002T200000
+DTEND;TZID=Europe/Berlin:20261003T003000
+SUMMARY:SSF Bonn II vs TTC Vernich III (E1BL)
+LOCATION:Heinrich-Hertz-Europakolleg (linke Halle\, früher Jahnschule)\, 
+ Herseler Str. 5\, 53117 Bonn\, Deutschland
+DESCRIPTION:Vorrunde
+END:VEVENT
+BEGIN:VEVENT
+UID:fb3f115e-0815-444e-ad65-0c73ad58b703
+SEQUENCE:0
+DTSTAMP:20261130T115103Z
+DTSTART;TZID=Europe/Berlin:20261016T200000
+DTEND;TZID=Europe/Berlin:20261016T231500
+SUMMARY:SSF Bonn II vs TTV Euskirchen II (E1BL)
+LOCATION:Heinrich-Hertz-Europakolleg (linke Halle\, früher Jahnschule)\, 
+ Herseler Str. 5\, 53117 Bonn\, Deutschland
+DESCRIPTION:Vorrunde
+END:VEVENT
+BEGIN:VEVENT
+UID:95b55973-ecf5-46a8-816a-b55e0fddaec8
+SEQUENCE:0
+DTSTAMP:20261130T115103Z
+DTSTART;TZID=Europe/Berlin:20261029T193000
+DTEND;TZID=Europe/Berlin:20261029T230000
+SUMMARY:TTC Ramershoven vs SSF Bonn II (E1BL)
+LOCATION:Turnhalle Grundschule Bachstraße\, Anfahrt Straße Bungert\, Bac
+ hstr.\, 53359 Rheinbach\, Deutschland
+DESCRIPTION:Vorrunde
+END:VEVENT
+BEGIN:VEVENT
+UID:1d01a0db-d4bc-4cbd-b12f-05677c3572f5
+SEQUENCE:0
+DTSTAMP:20261130T115103Z
+DTSTART;TZID=Europe/Berlin:20261106T200000
+DTEND;TZID=Europe/Berlin:20261106T235500
+SUMMARY:SC Fortuna Bonn III vs SSF Bonn II (E1BL)
+LOCATION:Friedrich-Ebert-Gymnasium\, Karl-Marx-Str. / aufgrund einer Baust
+ elle an der Schule nur eingeschränktes Parken möglich\, Zugang zur Halle
+  über Kreuzung Nahum-Goldmann-Allee/Ollenhauerstr.\, 53113 Bonn\, Deutsch
+ land
+DESCRIPTION:Vorrunde
+END:VEVENT
+BEGIN:VEVENT
+UID:bee00378-a5b7-402d-a35b-d5e5dd2427d3
+SEQUENCE:0
+DTSTAMP:20261130T115103Z
+DTSTART;TZID=Europe/Berlin:20261107T184500
+DTEND;TZID=Europe/Berlin:20261107T215000
+SUMMARY:TTG Witterschlick II vs SSF Bonn II (E1BL)
+LOCATION:Witterschlick\, Buschhovener Str. 7\, 53347 Alfter-Witterschlick\
+ , Deutschland
+DESCRIPTION:Vorrunde
+END:VEVENT
+BEGIN:VEVENT
+UID:2d0392ab-72e2-4f4c-a7f1-e07f8488e4cf
+SEQUENCE:0
+DTSTAMP:20261130T115103Z
+DTSTART;TZID=Europe/Berlin:20261113T193000
+DTEND;TZID=Europe/Berlin:20261113T232000
+SUMMARY:VfL Kommern vs SSF Bonn II (E1BL)
+LOCATION:Grundschule\, Andersenweg\, 53894 Kommern\, Deutschland
+DESCRIPTION:Vorrunde
+END:VEVENT
+BEGIN:VEVENT
+UID:5e069a20-3e1f-48df-b698-28908f3bffb4
+SEQUENCE:0
+DTSTAMP:20261130T115103Z
+DTSTART;TZID=Europe/Berlin:20261120T200000
+DTEND;TZID=Europe/Berlin:20261120T231700
+SUMMARY:SSF Bonn II vs Bonner SC (E1BL)
+LOCATION:Heinrich-Hertz-Europakolleg (linke Halle\, früher Jahnschule)\, 
+ Herseler Str. 5\, 53117 Bonn\, Deutschland
+DESCRIPTION:Vorrunde
+END:VEVENT
+BEGIN:VEVENT
+UID:899d1484-5d5f-4447-85d6-fe5c95aba1d2
+SEQUENCE:0
+DTSTAMP:20261130T115103Z
+DTSTART;TZID=Europe/Berlin:20261125T200000
+DTEND;TZID=Europe/Berlin:20261125T230000
+SUMMARY:SV Vorgebirge vs SSF Bonn II (E1BL)
+LOCATION:Grundschule Waldorf\, Sandstr. 98\, 53332 Bornheim-Waldorf\, Deut
+ schland
+DESCRIPTION:Vorrunde
+END:VEVENT
+BEGIN:VEVENT
+UID:e3012410-224d-4aa3-af73-84a3c34fb094
+SEQUENCE:0
+DTSTAMP:20261130T115103Z
+DTSTART;TZID=Europe/Berlin:20261204T200000
+DTEND;TZID=Europe/Berlin:20261204T230000
+SUMMARY:SSF Bonn II vs TTF Lengsdorf (E1BL)
+LOCATION:Heinrich-Hertz-Europakolleg (linke Halle\, früher Jahnschule)\, 
+ Herseler Str. 5\, 53117 Bonn\, Deutschland
+DESCRIPTION:Vorrunde
+END:VEVENT
+BEGIN:VEVENT
+UID:66a0b108-21c7-46c7-be6a-2288c884761f
+SEQUENCE:0
+DTSTAMP:20261130T115103Z
+DTSTART;TZID=Europe/Berlin:20261210T200000
+DTEND;TZID=Europe/Berlin:20261210T230000
+SUMMARY:FC RW Lessenich vs SSF Bonn II (E1BL)
+LOCATION:Turnhalle Laurentiusschule\, Meßdorfer Str. 340\, 53123 Bonn-Les
+ senich\, Deutschland
+DESCRIPTION:Vorrunde
+END:VEVENT
+BEGIN:VEVENT
+UID:0ed475bb-3fb2-4c5a-b37c-4dd3f84e55bd
+SEQUENCE:0
+DTSTAMP:20261130T115103Z
+DTSTART;TZID=Europe/Berlin:20270108T200000
+DTEND;TZID=Europe/Berlin:20270108T230000
+SUMMARY:SSF Bonn II vs TTG Witterschlick II (E1BL)
+LOCATION:Heinrich-Hertz-Europakolleg (linke Halle\, früher Jahnschule)\, 
+ Herseler Str. 5\, 53117 Bonn\, Deutschland
+DESCRIPTION:Rückrunde
+END:VEVENT
+BEGIN:VEVENT
+UID:20247aba-b22e-43a8-956f-18a2adde86cb
+SEQUENCE:0
+DTSTAMP:20261130T115103Z
+DTSTART;TZID=Europe/Berlin:20270122T193000
+DTEND;TZID=Europe/Berlin:20270122T223000
+SUMMARY:TTC GW Fritzdorf vs SSF Bonn II (E1BL)
+LOCATION:Turnhalle Fritzdorf\, Raiffeisenstraße 7a\, 53343 Wachtberg\, De
+ utschland
+DESCRIPTION:Rückrunde
+END:VEVENT
+BEGIN:VEVENT
+UID:e666ad88-d7dd-4661-82e1-c5996caf442b
+SEQUENCE:0
+DTSTAMP:20261130T115103Z
+DTSTART;TZID=Europe/Berlin:20270129T200000
+DTEND;TZID=Europe/Berlin:20270129T230000
+SUMMARY:SSF Bonn II vs TTC Ramershoven (E1BL)
+LOCATION:Heinrich-Hertz-Europakolleg (linke Halle\, früher Jahnschule)\, 
+ Herseler Str. 5\, 53117 Bonn\, Deutschland
+DESCRIPTION:Rückrunde
+END:VEVENT
+BEGIN:VEVENT
+UID:6c19edb0-c1b8-4eeb-9790-f471dcfe823a
+SEQUENCE:0
+DTSTAMP:20261130T115103Z
+DTSTART;TZID=Europe/Berlin:20270213T183000
+DTEND;TZID=Europe/Berlin:20270213T213000
+SUMMARY:TTC Vernich III vs SSF Bonn II (E1BL)
+LOCATION:Erft-Swist-Halle\, Martin-Luther-Str. - Zufahrt über Kölner Str
+ .\, 53919 Weilerswist\, Deutschland
+DESCRIPTION:Rückrunde
+END:VEVENT
+BEGIN:VEVENT
+UID:fb3ae67d-5a9c-4d7f-8d3a-a78da772549e
+SEQUENCE:0
+DTSTAMP:20261130T115103Z
+DTSTART;TZID=Europe/Berlin:20270219T200000
+DTEND;TZID=Europe/Berlin:20270219T230000
+SUMMARY:SSF Bonn II vs FC RW Lessenich (E1BL)
+LOCATION:Heinrich-Hertz-Europakolleg (linke Halle\, früher Jahnschule)\, 
+ Herseler Str. 5\, 53117 Bonn\, Deutschland
+DESCRIPTION:Rückrunde
+END:VEVENT
+BEGIN:VEVENT
+UID:e8dacc7e-cf27-4db9-bbfb-b1f02444a0e9
+SEQUENCE:0
+DTSTAMP:20261130T115103Z
+DTSTART;TZID=Europe/Berlin:20270226T200000
+DTEND;TZID=Europe/Berlin:20270226T230000
+SUMMARY:TTV Euskirchen II vs SSF Bonn II (E1BL)
+LOCATION:Grundschule Franziskusschule\, Im Auel 43\, 53879 Euskirchen\, De
+ utschland
+DESCRIPTION:Rückrunde
+END:VEVENT
+BEGIN:VEVENT
+UID:8d3deaf2-05b0-4e42-9f91-471941b74bdf
+SEQUENCE:0
+DTSTAMP:20261130T115103Z
+DTSTART;TZID=Europe/Berlin:20270305T200000
+DTEND;TZID=Europe/Berlin:20270305T230000
+SUMMARY:SSF Bonn II vs SC Fortuna Bonn III (E1BL)
+LOCATION:Heinrich-Hertz-Europakolleg (linke Halle\, früher Jahnschule)\, 
+ Herseler Str. 5\, 53117 Bonn\, Deutschland
+DESCRIPTION:Rückrunde
+END:VEVENT
+BEGIN:VEVENT
+UID:e4034c8a-a4d7-4684-833d-6881aa80067b
+SEQUENCE:0
+DTSTAMP:20261130T115103Z
+DTSTART;TZID=Europe/Berlin:20270312T200000
+DTEND;TZID=Europe/Berlin:20270312T230000
+SUMMARY:SSF Bonn II vs VfL Kommern (E1BL)
+LOCATION:Heinrich-Hertz-Europakolleg (linke Halle\, früher Jahnschule)\, 
+ Herseler Str. 5\, 53117 Bonn\, Deutschland
+DESCRIPTION:Rückrunde
+END:VEVENT
+BEGIN:VEVENT
+UID:d9205022-e693-4102-ae73-04c374ac1faa
+SEQUENCE:0
+DTSTAMP:20261130T115103Z
+DTSTART;TZID=Europe/Berlin:20270320T180000
+DTEND;TZID=Europe/Berlin:20270320T210000
+SUMMARY:Bonner SC vs SSF Bonn II (E1BL)
+LOCATION:Berthold-Brecht-Gesamtschule\, Schlesienstr. 21-23 (Eingang Stolp
+ str.)\, 53119 Bonn-Tannenbusch\, Deutschland
+DESCRIPTION:Rückrunde
+END:VEVENT
+BEGIN:VEVENT
+UID:babd28f8-4c59-47c1-808f-207f8a8853b2
+SEQUENCE:0
+DTSTAMP:20261130T115103Z
+DTSTART;TZID=Europe/Berlin:20270409T200000
+DTEND;TZID=Europe/Berlin:20270409T230000
+SUMMARY:SSF Bonn II vs SV Vorgebirge (E1BL)
+LOCATION:Heinrich-Hertz-Europakolleg (linke Halle\, früher Jahnschule)\, 
+ Herseler Str. 5\, 53117 Bonn\, Deutschland
+DESCRIPTION:Rückrunde
+END:VEVENT
+BEGIN:VEVENT
+UID:a485c4a9-a59e-40a8-906d-ad542af43a14
+SEQUENCE:0
+DTSTAMP:20261130T115103Z
+DTSTART;TZID=Europe/Berlin:20270416T193000
+DTEND;TZID=Europe/Berlin:20270416T223000
+SUMMARY:TTF Lengsdorf vs SSF Bonn II (E1BL)
+LOCATION:Turnhalle Kreuzbergschule\, Schulstr.\, 53127 Bonn\, Deutschland
+DESCRIPTION:Rückrunde
+END:VEVENT
+END:VCALENDAR
