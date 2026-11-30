@@ -119,7 +119,7 @@ test('pnpm run fallback: the answer becomes the copy and the day goes into the r
   assert.deepEqual(await takeFallbacks({ ...quiet, net: net({ [FEED]: () => new Response(feed) }) }), [], 'no source names a copy yet');
   const done = await takeFallbacks({ ...quiet, keys: ['tt-test/spiele'], net: net({ [FEED]: () => new Response(feed) }) });
   assert.equal(done.length, 1);
-  assert.ok(done[0].events > 0);
+  assert.ok(done[0].events > 0 && done[0].written);
   assert.equal(await readFile(join(reg, fallbackPath('tt-test', 'spiele')), 'utf8'), feed);
   assert.equal((await loadRegistry(reg)).clubs[0].sources[0].fallback, '2026-10-14');
 
@@ -130,6 +130,32 @@ test('pnpm run fallback: the answer becomes the copy and the day goes into the r
   assert.equal((await loadRegistry(reg)).clubs[0].sources[0].fallback, '2026-10-14', 'and so does its day');
   await assert.rejects(takeFallbacks({ ...quiet, keys: ['tt-test/nix'], net: net({}) }), /no such source: tt-test\/nix/);
   assert.deepEqual(await readdir(join(reg, 'fallback', 'tt-test')), ['spiele.ics']);
+});
+
+test('pnpm run fallback: the same dates under new ids leave a young copy alone — a refresh without news is no diff', async () => {
+  const feed = await fixture('ical/edge-cases.ics');
+  const net = (body) => createNet({ fetchImpl: answering({ [FEED]: () => new Response(body) }), lookupImpl: async () => [{ address: '93.184.216.34', family: 4 }], sleep: async () => {}, minGapMs: 0 });
+  const reg = await tempRegistry({});
+  const at = (day) => ({ registryDir: reg, now: new Date(`${day}T10:00:00Z`), log: () => {} });
+  const copy = () => readFile(join(reg, fallbackPath('tt-test', 'spiele')), 'utf8');
+  const day = async () => (await loadRegistry(reg)).clubs[0].sources[0].fallback;
+  await takeFallbacks({ ...at('2026-10-14'), keys: ['tt-test/spiele'], net: net(feed) });
+  // What mytischtennis does: every request names every date anew.
+  const reissued = feed.replace(/^UID:(.*)$/gm, 'UID:fresh-$1');
+  assert.notEqual(reissued, feed);
+  assert.deepEqual((await takeFallbacks({ ...at('2026-10-20'), net: net(reissued) })).map((d) => d.written), [false]);
+  assert.equal(await copy(), feed);
+  assert.equal(await day(), '2026-10-14');
+  // A week on, the copy is taken again: the day beside the source follows.
+  assert.deepEqual((await takeFallbacks({ ...at('2026-10-21'), net: net(reissued) })).map((d) => d.written), [true]);
+  assert.equal(await copy(), reissued);
+  assert.equal(await day(), '2026-10-21');
+  // A date that moved is news on any day.
+  const moved = reissued.replace(/^SUMMARY:(.*)$/m, 'SUMMARY:$1 (verlegt)');
+  assert.notEqual(moved, reissued);
+  assert.deepEqual((await takeFallbacks({ ...at('2026-10-22'), net: net(moved) })).map((d) => d.written), [true]);
+  assert.equal(await copy(), moved);
+  assert.equal(await day(), '2026-10-22');
 });
 
 test('health: the copy outranks the other notes on a source', () => {

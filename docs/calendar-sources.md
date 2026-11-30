@@ -57,13 +57,15 @@ suppresses those warnings only when that emptiness is intentional.
 mytischtennis.de refuses the address the site is built from (HTTP 429 on
 every run since 2026-11-04) and serves any other at once. Its two schedules
 therefore keep a copy in `registry/fallback/`; the build reads it only when
-the source fails and names the copy's day in the club directory. To bring
-the copies up to date, from a machine the source serves:
+the source fails and names the copy's day in the club directory. A daily
+scheduled task refreshes them from a machine the source serves; by hand, in
+a clean checkout of main:
 
 ```sh
-pnpm run fallback
-git add registry && git commit -m "data(registry): refresh the fallback copies"
+scripts/refresh-fallback.sh
 ```
+
+It commits and pushes only when a date changed or the copy is a week old.
 
 A new team id means a new first copy: `pnpm run fallback <owner>/<source>`.
 
