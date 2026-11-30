@@ -1,6 +1,7 @@
 // Source detection, ported from scalendarii (src/ingest/detect.ts,
 // detectSource): any URL of a club — homepage, .ics link, JSON endpoint — to
-// the richest machine-readable endpoint behind it. Ladder, first match wins:
+// the richest machine-readable endpoint behind it; a webcal:// address is
+// read as the https:// one it stands for. Ladder, first match wins:
 //
 //   1. the body is iCalendar                  → ical at the given URL
 //   2. JSON: a Gancio event array             → gancio
@@ -69,6 +70,9 @@ function links(html) {
   return out;
 }
 
+/** webcal:// (what a calendar app shows for a subscription) is https underneath. */
+export const webcalToHttps = (url) => String(url).replace(/^webcals?:\/\//i, 'https://');
+
 function resolve(href, base) {
   try {
     const u = new URL(href, base);
@@ -82,12 +86,11 @@ function icalLinks(list, base) {
   const out = [];
   for (const l of list) {
     const path = l.href.split('?')[0];
-    const isIcal = /\.ics$/i.test(path) || /^webcal:\/\//i.test(l.href) || /text\/calendar/i.test(l.type ?? '')
+    const isIcal = /\.ics$/i.test(path) || /^webcals?:\/\//i.test(l.href) || /text\/calendar/i.test(l.type ?? '')
       || (l.href.includes('?export') && /dav|calendar/i.test(l.href))
       || /calendar\.google\.com\/calendar\/ical\//i.test(l.href);
     if (!isIcal) continue;
-    const href = /^webcal:\/\//i.test(l.href) ? `https://${l.href.slice(9)}` : l.href;
-    const r = resolve(href, base);
+    const r = resolve(webcalToHttps(l.href), base);
     if (r && !out.includes(r)) out.push(r);
   }
   return out;
@@ -115,6 +118,7 @@ const unsupported = (url) => `could not find a supported calendar at ${url} — 
  * (default: a fresh one). → { ok: true, type, url, note } | { ok: false, diagnosis }
  */
 export async function detectSource(url, opts = {}) {
+  url = webcalToHttps(url);
   const net = opts.net ?? createNet();
   // The given URL is fetched like a browser asks for a page: Gancio answers a
   // homepage request that prefers text/calendar with its ICS export.

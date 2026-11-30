@@ -10,7 +10,8 @@ them. The page opens on matches and competitions at home.
 
 The site is static. A scheduled build reads each club's own published
 calendar (iCalendar, WordPress *The Events Calendar*, Gancio, schema.org
-JSON-LD, RSS), normalises everything into one `events.json` and publishes
+JSON-LD, RSS, the DAV Bonn activity overview, amphicms calendar pages),
+normalises everything into one `events.json` and publishes
 the result to GitHub Pages. There is no server and no database, and the page
 loads nothing from third parties — except the OpenStreetMap tiles of the map
 view, once it is opened.
@@ -41,7 +42,7 @@ pnpm run fetch          # fetch every enabled source into site/data/
 pnpm run smoke          # static gate over site/ (CSP, no external resources, …)
 pnpm run serve          # http://127.0.0.1:8765/
 pnpm run detect <url>   # find the richest calendar endpoint behind a URL
-pnpm run gate:browser   # headless Chrome on the fixture snapshot (also CI)
+pnpm run gate:browser   # headless Chrome on the fixture snapshot (also GitHub CI)
 ```
 
 `site/data/` is generated and never committed. Without it, `smoke` checks the

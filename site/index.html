@@ -5,12 +5,24 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data: https://tile.openstreetmap.org; connect-src 'self'; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="light dark">
-<meta name="theme-color" content="#e9eeea" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#0f1821" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#dfe7e2" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0b121a" media="(prefers-color-scheme: dark)">
 <meta name="description" content="Alle Termine der Bonner Sportvereine an einem Ort: Spiele, Training, Camps und Vereinsfeste – als Tabelle, Kalender, Karte und Vereinsverzeichnis, filterbar nach Sportart.">
 <link rel="icon" href="favicon.ico">
 <link rel="preload" href="archivo.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="style.css">
+<!-- Every module app.js reaches, so the browser fetches them in one round instead of import by import. -->
+<link rel="modulepreload" href="data.js">
+<link rel="modulepreload" href="state.js">
+<link rel="modulepreload" href="store.js">
+<link rel="modulepreload" href="dates.js">
+<link rel="modulepreload" href="table.js">
+<link rel="modulepreload" href="calendar.js">
+<link rel="modulepreload" href="clubs.js">
+<link rel="modulepreload" href="map.js">
+<link rel="modulepreload" href="ics.js">
+<link rel="modulepreload" href="kinds.js">
+<link rel="modulepreload" href="venue.js">
 <script type="module" src="app.js"></script>
 <title>Sport in Bonn – Termine der Bonner Sportvereine · sportbonnii</title>
 </head>
@@ -35,7 +47,7 @@
     <a class="brand" href="./" aria-label="sportbonnii – Startseite">
       <span class="brand-name">sport<b>bonnii</b></span>
     </a>
-    <p class="tagline">Alle Termine der Bonner Sportvereine – an einem Ort.</p>
+    <h1 class="tagline">Alle Termine der Bonner Sportvereine – an einem Ort.</h1>
     <p class="checked" id="checked" aria-live="polite">Termine werden geladen …</p>
   </div>
 </header>

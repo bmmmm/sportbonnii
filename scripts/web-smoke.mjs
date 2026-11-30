@@ -3,11 +3,14 @@
 //
 //  1. forbidden patterns: no storage outside store.js, no network outside
 //     data.js, no address-bar writes outside state.js, no code from strings, no
-//     HTML string sinks, no external resources
+//     HTML string sinks, no external resources, no referrer policy (the map's
+//     tiles need the Referer)
 //  2. the meta CSP pinned directive by directive, per page
 //  3. nothing inline (the CSP would block it silently)
-//  4. every src/href relative and present
-//  5. the module graph equals PAGE_GRAPH; site/ holds exactly the shipped files
+//  4. every src/href relative and present; 404.html, served at any depth,
+//     names the site's path instead (the one sitemap.xml gives)
+//  5. the module graph equals PAGE_GRAPH and the page preloads all of it but
+//     its entry; site/ holds exactly the shipped files
 //  6. data.js fetches relative data/ URLs only; state.js writes the address bar
 //     in one place, with replaceState (pushState once, for the brand's reset);
 //     store.js keeps one namespaced key and nothing but get/set/remove on it
@@ -23,7 +26,7 @@ import { fileURLToPath } from 'node:url';
 const root = resolve(fileURLToPath(new URL('..', import.meta.url)));
 const site = join(root, 'site');
 const PAGES = { 'index.html': 'app.js' };
-// Each page's exact module set. A new import is a one-line change here.
+// Each page's exact module set. A new import is a one-line change here and a modulepreload link in the page.
 const PAGE_GRAPH = {
   'index.html': ['app.js', 'data.js', 'state.js', 'store.js', 'dates.js', 'table.js', 'calendar.js', 'clubs.js', 'map.js', 'ics.js', 'kinds.js', 'venue.js'],
 };
@@ -66,13 +69,15 @@ const forbidden = [
   [/<(script|link|img|iframe|source|video|audio)[^>]+(src|href)=["']?(https?:)?\/\//i, 'external resource tag'],
   [/@import|url\(\s*["']?(https?:)?\/\//i, 'external stylesheet resource'],
   [/\.setAttribute\(\s*['"]style['"]|\.style\s*=(?!=)|cssText/, 'inline style write (use style.setProperty)'],
+  // OpenStreetMap's tile usage policy requires the Referer header.
+  [/<meta\b[^>]*\sname\s*=\s*["']?referrer\b|referrer-?policy/i, 'referrer policy (the map tiles need the Referer)'],
 ];
 for (const name of textual) {
   const src = read(name);
   const hits = forbidden.filter(([re, , applies = () => true]) => applies(name) && re.test(src)).map(([, what]) => what);
   if (hits.length) fail(`${name}: ${hits.join(', ')}`);
 }
-if (!failures) ok(`${textual.length} shipped text files: no stray storage, foreign network, address-bar write, HTML sink or external resource`);
+if (!failures) ok(`${textual.length} shipped text files: no stray storage, foreign network, address-bar write, HTML sink, external resource or referrer policy`);
 
 // --- 2. CSP, parsed the way a browser reads it
 for (const [page, required] of Object.entries(CSP)) {
@@ -91,6 +96,11 @@ for (const [page, required] of Object.entries(CSP)) {
 }
 
 // --- 3. nothing inline, 4. relative assets that exist
+// Pages serves 404.html for a missing address at any depth: a relative reference would miss there.
+const SITE_LOC = /<loc>(https?:\/\/[^<\s]+)<\/loc>/.exec(read('sitemap.xml'))?.[1];
+if (!SITE_LOC) fail('sitemap.xml: no <loc> with the site\'s address');
+const SITE_PATH = SITE_LOC ? new URL(SITE_LOC).pathname : '/';
+const ROOTED = ['404.html'];
 for (const page of Object.keys(CSP)) {
   const html = stripHtmlComments(page);
   const issues = [];
@@ -106,12 +116,17 @@ for (const page of Object.keys(CSP)) {
     const ref = m[1];
     if (/^[a-z][a-z0-9+.-]*:/i.test(ref) || ref.startsWith('#')) continue; // links, not assets
     count++;
-    if (ref.startsWith('/')) { fail(`${page} references root-absolute ${ref} (Pages serves under /sportbonnii/)`); bad++; continue; }
+    if (ROOTED.includes(page)) {
+      const file = ref.startsWith(SITE_PATH) ? ref.slice(SITE_PATH.length).split(/[?#]/)[0] : null;
+      if (file === null) { fail(`${page} references ${ref}: it is served at any depth and must name the site's path (${SITE_PATH}…)`); bad++; } else if (file && !existsSync(join(site, file))) { fail(`${page} references missing ${ref}`); bad++; }
+      continue;
+    }
+    if (ref.startsWith('/')) { fail(`${page} references root-absolute ${ref} (Pages serves under ${SITE_PATH})`); bad++; continue; }
     if (ref === './') continue;
     if (!existsSync(join(site, ref.split(/[?#]/)[0]))) { fail(`${page} references missing ${ref}`); bad++; }
   }
   if (!count) fail(`${page} references no relative asset — nothing checked`);
-  else if (!bad) ok(`${page}: ${count} relative asset references, all present`);
+  else if (!bad) ok(`${page}: ${count} ${ROOTED.includes(page) ? `references under ${SITE_PATH}` : 'relative asset references'}, all present`);
 }
 
 // --- 5. module graph and the closed file set
@@ -120,8 +135,13 @@ const IMPORT_RES = [
   new RegExp(String.raw`\bfrom${GAP}['"]([^'"]+)['"]|(?:^|[;{})]|\*/)\s*import${GAP}['"]([^'"]+)['"]`, 'gm'),
 ];
 const importsOf = (src) => [...new Set(IMPORT_RES.flatMap((re) => [...src.matchAll(re)].map((m) => m[1] ?? m[2])))];
+const attr = (tag, name) => {
+  const m = new RegExp(String.raw`\s${name}\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+))`, 'i').exec(tag);
+  return m ? m[1] ?? m[2] ?? m[3] : '';
+};
 for (const [page, entry] of Object.entries(PAGES)) {
-  const scripts = [...stripHtmlComments(page).matchAll(/<script\b[^>]*\ssrc\s*=\s*(?:"([^"]*)"|'([^']*)')/gi)].map((m) => m[1] ?? m[2]);
+  const html = stripHtmlComments(page);
+  const scripts = [...html.matchAll(/<script\b[^>]*\ssrc\s*=\s*(?:"([^"]*)"|'([^']*)')/gi)].map((m) => m[1] ?? m[2]);
   if (!scripts.includes(entry)) fail(`${page} does not load ${entry}`);
   const reached = new Set();
   const queue = [...scripts];
@@ -140,6 +160,15 @@ for (const [page, entry] of Object.entries(PAGES)) {
   const got = [...reached].sort();
   if (JSON.stringify(got) !== JSON.stringify(want)) fail(`${page} module graph is ${got.join(', ')}; pinned: ${want.join(', ')}`);
   else if (!bad) ok(`${page} loads exactly its pinned ${want.length} modules`);
+  // Without a preload the browser finds a module only inside its importer, one round trip per import depth.
+  const preloads = [...html.matchAll(/<link\b[^>]*>/gi)].map((m) => m[0])
+    .filter((tag) => attr(tag, 'rel').toLowerCase().split(/\s+/).includes('modulepreload'))
+    .map((tag) => attr(tag, 'href').replace(/^\.\//, '') || '(no href)').sort();
+  const imported = PAGE_GRAPH[page].filter((name) => !scripts.includes(name)).sort();
+  const missing = imported.filter((name) => !preloads.includes(name));
+  const stray = preloads.filter((name, i) => !imported.includes(name) || preloads.indexOf(name) !== i);
+  if (missing.length || stray.length) fail(`${page} must preload every module of its graph but the entry, each once — missing: ${missing.join(', ') || '–'}; stray or repeated: ${stray.join(', ') || '–'}`);
+  else ok(`${page} preloads the ${imported.length} modules its entry imports`);
 }
 {
   const files = [];

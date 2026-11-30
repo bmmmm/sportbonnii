@@ -1,7 +1,8 @@
 // Filter state: the hash codec, the filters, the chip counts. Pure apart from
 // writeAddress — the one place on the page that touches the address bar
 // (history.replaceState, so filtering never floods the back button; only the
-// brand's reset pushes, so Back returns to the view it left, as after a reload).
+// brand's reset and the footer's „Quellen“ push, so Back returns to the view
+// they left, as after a reload or a link).
 //
 //   #ansicht=kalender&sport=fussball,tennis&art=spiel,training&ort=alle&verein=bsv-roleber&q=camp&zeit=woche&monat=2026-11
 //
@@ -17,7 +18,8 @@ export const RANGES = ['alle', 'heute', 'woche', 'monat'];
 /** Which games: home (and unknown), away, or all. Only games are touched. */
 export const ORTE = ['heim', 'auswaerts', 'alle'];
 const MONTH = /^\d{4}-(0[1-9]|1[0-2])$/;
-const MAX_QUERY = 100;
+/** The longest search the hash keeps. */
+export const MAX_QUERY = 100;
 
 export function defaultState() {
   return { ansicht: 'tabelle', sport: [], art: ['spiel'], ort: 'heim', verein: '', q: '', zeit: 'woche', monat: '' };
@@ -86,22 +88,29 @@ function haystack(e, ctx) {
 
 const searchCache = new WeakMap();
 
-function matches(e, state, ctx, { skipSport = false, skipKind = false, skipTime = false } = {}) {
-  if (!skipSport && state.sport.length && !e.sports.some((s) => state.sport.includes(s))) return false;
-  if (!skipKind && state.art.length && !state.art.includes(e.kind)) return false;
-  if (e.kind === 'spiel' && (state.ort === 'heim' ? e.home === false : state.ort === 'auswaerts' && e.home !== false)) return false;
-  if (state.verein && e.club !== state.verein) return false;
-  if (state.q) {
+/** What a pass over the events needs of the state, worked out once instead of per event; a skipped filter is left empty. */
+function prepare(state, ctx, { skipSport = false, skipKind = false, skipTime = false } = {}) {
+  return {
+    sport: skipSport ? [] : state.sport,
+    art: skipKind ? [] : state.art,
+    ort: state.ort,
+    verein: state.verein,
+    words: state.q ? fold(state.q).split(/\s+/).filter(Boolean) : [],
+    range: skipTime ? null : rangeFor(state.zeit, ctx.today),
+  };
+}
+
+function matches(e, f, ctx) {
+  if (f.sport.length && !e.sports.some((s) => f.sport.includes(s))) return false;
+  if (f.art.length && !f.art.includes(e.kind)) return false;
+  if (e.kind === 'spiel' && (f.ort === 'heim' ? e.home === false : f.ort === 'auswaerts' && e.home !== false)) return false;
+  if (f.verein && e.club !== f.verein) return false;
+  if (f.words.length) {
     let hay = searchCache.get(e);
     if (hay === undefined) { hay = haystack(e, ctx); searchCache.set(e, hay); }
-    const words = fold(state.q).split(/\s+/).filter(Boolean);
-    if (!words.every((w) => hay.includes(w))) return false;
+    if (!f.words.every((w) => hay.includes(w))) return false;
   }
-  if (!skipTime) {
-    const [from, to] = rangeFor(state.zeit, ctx.today);
-    if (!overlaps(e, from, to)) return false;
-  }
-  return true;
+  return !f.range || overlaps(e, f.range[0], f.range[1]);
 }
 
 /**
@@ -109,14 +118,16 @@ function matches(e, state, ctx, { skipSport = false, skipKind = false, skipTime 
  * opts.skipTime for views that bring their own time range (the calendar).
  */
 export function applyFilters(events, state, ctx, opts = {}) {
-  return events.filter((e) => matches(e, state, ctx, opts));
+  const f = prepare(state, ctx, opts);
+  return events.filter((e) => matches(e, f, ctx));
 }
 
 /** Per sport: how many events the view would show with that sport selected — the other filters applied. */
 export function chipCounts(events, state, ctx, opts = {}) {
+  const f = prepare(state, ctx, { ...opts, skipSport: true });
   const counts = new Map();
   for (const e of events) {
-    if (!matches(e, state, ctx, { ...opts, skipSport: true })) continue;
+    if (!matches(e, f, ctx)) continue;
     for (const s of e.sports) counts.set(s, (counts.get(s) ?? 0) + 1);
   }
   return counts;
@@ -124,9 +135,10 @@ export function chipCounts(events, state, ctx, opts = {}) {
 
 /** Per kind: how many events the view would show with that kind selected — the other filters applied. */
 export function kindCounts(events, state, ctx, opts = {}) {
+  const f = prepare(state, ctx, { ...opts, skipKind: true });
   const counts = new Map();
   for (const e of events) {
-    if (!matches(e, state, ctx, { ...opts, skipKind: true })) continue;
+    if (!matches(e, f, ctx)) continue;
     counts.set(e.kind, (counts.get(e.kind) ?? 0) + 1);
   }
   return counts;

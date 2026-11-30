@@ -65,6 +65,10 @@ clubs and platforms:
   `ssfbonn.de`), or a path below it — two clubs on a shared host with
   different paths (`sites.google.com/view/a`, `…/view/b`) are fine.
 
+Within one entry it refuses the same alias twice, compared the same way
+("SSF Dragons Bonn" and "ssf dragons bonn e.V."); the club's own name may
+be among its aliases.
+
 The intake bot applies the same check (`departmentConflict` in
 `pipeline/registry.mjs`) and asks for more information instead of opening
 a PR; the form's "Abteilung von" field turns a department of a club not yet
@@ -90,7 +94,7 @@ Before adding a club:
 | `sports` | yes | one or more ids from `sports.json` |
 | `district` | no | Stadtbezirk: `Bonn`, `Bad Godesberg`, `Beuel` or `Hardtberg` |
 | `website` | yes | http(s) URL of the club's site |
-| `aliases` | no | names under which the club appears on platforms, departments and teams included; a platform event whose title or place contains one is assigned to the club. Unique across clubs and platforms (see above) |
+| `aliases` | no | names under which the club appears on platforms, departments and teams included; a platform event whose title or place contains one is assigned to the club. Unique across clubs and platforms, and each only once within the club (see above) |
 | `active` | no | `false` hides the club from the directory (default `true`) |
 | `sources` | yes | the club's calendars, richest first (on a duplicate date the earlier source wins) |
 | `venues` | no | 1 to 10 places where the club plays or trains, the main one first (fields below) |
@@ -116,12 +120,13 @@ Before adding a club:
 | `note` | no | why the source looks the way it does; never shipped to the page |
 | `sports` | no | narrows the source to some of the club's sports (a department calendar). With two or more candidates (these, else the club's), a date takes the sports its title or tags name, else `sonstiges` (a club-wide date); the description is never read for sports |
 | `tagMap` | no | `{ "<upstream tag>": "<sport id>" }` — assigns sports from the source's own categories |
-| `exclude` | no | case-insensitive texts; an event whose title or tags contain one is dropped — or, written `=Text`, whose whole title or one whole tag is that text (`=Ferien` drops the category „Ferien", not „Ferienprogramm") |
-| `include` | no | non-empty list of case-insensitive texts; at least one must occur in the title or tags before exclusions are applied. Use this to select the club's fixtures from an official league subscription |
+| `exclude` | no | case-insensitive texts; an event whose title (as published: without a leading emoji or a trailing league code) or tags contain one is dropped — or, written `=Text`, whose whole title or one whole tag is that text (`=Ferien` drops the category „Ferien", not „Ferienprogramm") |
+| `include` | no | non-empty list of case-insensitive texts; at least one must occur in the title (as published) or tags before exclusions are applied. Use this to select the club's fixtures from an official league subscription |
 | `params` | no | free-form settings, reserved for league/portal adapters |
 | `expectEmpty` | no | `true` when the source legitimately has no upcoming dates (the live test then accepts zero events) |
 | `kind` | no | `spiel`, `training` or `veranstaltung` — the kind for the source's dates whose title and tags name none (a calendar that only carries trainings, say) |
 | `midnightTimeUnknown` | no | `true` only after checking that this source uses exactly 00:00 for an unset time. Such events become single date entries with `timeUnknown: true`; genuine night events from other sources remain timed |
+| `uid` | no | only for a feed whose own UIDs do not last (new ones with every request or cache refresh — the run summary warns when a source's dates come back under new ids): `link` takes the event's link without its query as its identity (a match page; an event without a link falls back to the next), `start-title` its start and title. Without it an event's id — and its UID in our feeds — would change on every run |
 | `reviewAfter` | no | calendar date (`YYYY-MM-DD`) by which a season-specific URL or team id needs review. Warns starting 30 days before it; update the URL/id and the date together |
 
 The pipeline also warns when a match feed has no future dates or its last
@@ -146,5 +151,6 @@ the matched club, else `sonstiges`.
 (`#rrggbb` with a relative luminance between 0.118 and 0.30, so the colour
 bar keeps a 3:1 contrast on light and dark backgrounds), optional `keywords`
 (lowercase word starts that assign a platform event, or a multi-sport club calendar's event, by its title or tags, to the sport, e.g.
-`"schwimm"` matches *Schwimmfest*). The order is the order of the filter
+`"schwimm"` matches *Schwimmfest*; a keyword of 8 letters or more also counts inside a compound — `"fussball"` matches
+*Hallenfußballturnier*; `"marathon"` is exempt, *Lesemarathon* is no race —, a shorter one never: `"tennis"` must not match *Tischtennis*). The order is the order of the filter
 chips. `sonstiges` is the catch-all and must stay.

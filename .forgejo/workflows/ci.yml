@@ -1,9 +1,12 @@
 name: ci
 
-# Forgejo-side gate, the twin of .github/workflows/tests.yml (Forgejo ignores
-# .github/workflows once this directory exists). The runner registers one
-# label, `docker`; the image is pinned here. Node 22 is the lowest version
-# engines allows, GitHub runs 24 — the two gates together cover the range.
+# Forgejo-side gate (Forgejo ignores .github/workflows once this directory
+# exists): the unit tests and the web-smoke. The browser gate does not run
+# here — the runner image has no Chrome; it runs on GitHub (tests.yml and
+# pages.yml under .github/workflows) and locally, `pnpm run gate:browser`.
+# The runner registers one label, `docker`; the image is pinned here. Node 22
+# is the lowest version engines allows, GitHub runs 24 — the two gates
+# together cover the range.
 # Fixtures only, no network beyond the package registry.
 
 on:
@@ -14,6 +17,7 @@ on:
 jobs:
   test:
     runs-on: docker
+    timeout-minutes: 10
     container:
       # Tag for readers, digest for the runner: a moved tag cannot change CI silently.
       image: data.forgejo.org/oci/node:22-bookworm@sha256:0e5f906573693feaa1e21057ebdcfdb5bd5021f050b2dc7c9deceb629c7da2a8

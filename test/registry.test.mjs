@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
   validateRegistry, loadRegistry, readRegistry, formatRegistry, canonicalJson, relativeLuminance, LUMINANCE, DISTRICTS, REGISTRY_DIR,
-  nameKey, sameSite, departmentConflict,
+  nameKey, sameSite, departmentConflict, UID_FROM,
 } from '../pipeline/registry.mjs';
 import { checkSiteData } from '../pipeline/contract.mjs';
 
@@ -62,6 +62,8 @@ test('season review dates, time policies and league filters reject malformed set
     assert.match(errorsAfter((c) => { c.clubs.find((o) => o.sources.length).sources[0].reviewAfter = reviewAfter; }), /reviewAfter/);
   }
   assert.match(errorsAfter((c) => { c.clubs.find((o) => o.sources.length).sources[0].midnightTimeUnknown = 'true'; }), /midnightTimeUnknown/);
+  for (const uid of ['url', 'title', true, '']) assert.match(errorsAfter((c) => { c.clubs.find((o) => o.sources.length).sources[0].uid = uid; }), /uid must be one of link, start-title/);
+  for (const uid of UID_FROM) assert.equal(errorsAfter((c) => { c.clubs.find((o) => o.sources.length).sources[0].uid = uid; }), '');
   for (const include of [[], [''], 'Bonn']) assert.match(errorsAfter((c) => { c.clubs.find((o) => o.sources.length).sources[0].include = include; }), /include/);
 });
 
@@ -96,6 +98,8 @@ test('each rule goes red on its own mutant', () => {
     ['catch-all removed', (_, s) => { s.sports = s.sports.filter((x) => x.id !== 'sonstiges'); }, /sonstiges/],
     ['uppercase keyword', (_, s) => { s.sports[0].keywords = ['Fußball']; }, /keywords must be lowercase/],
     ['alias of another club', (c) => { c.clubs.find((x) => x.id === 'bonner-sc').aliases.push(gamecocks(c).aliases[0]); }, /\(bonner-sc\): "Bonn Gamecocks" is also a name of bonn-gamecocks/],
+    ['an alias twice', (c) => { gamecocks(c).aliases.push(gamecocks(c).aliases[0]); }, /\(bonn-gamecocks\): aliases lists "Bonn Gamecocks" twice$/m],
+    ['an alias twice but for case and e.V.', (c) => { gamecocks(c).aliases.push('BONN GAMECOCKS e.V.'); }, /\(bonn-gamecocks\): aliases lists "BONN GAMECOCKS e\.V\." twice \(as "Bonn Gamecocks"\)/],
     ['same name but for case, accents and e.V.', (c) => { c.clubs.push(club('ssf-zwei', 'SSF BONN e.V.')); }, /\(ssf-zwei\): "SSF BONN e\.V\." is also a name of ssf-bonn \("SSF Bonn"\)/],
     ['department after its club', (c) => { c.clubs.push(club('ssf-tt', 'SSF Bonn Tischtennis')); }, DEPARTMENT],
     ['department before its club', (c) => { c.clubs.unshift(club('ssf-tt', 'SSF Bonn Tischtennis')); }, DEPARTMENT],

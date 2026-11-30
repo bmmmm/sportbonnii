@@ -3,19 +3,10 @@
 // list under the grid: the selected day, else the whole month as an agenda —
 // below 640 px the grid shrinks to dots and the agenda carries the month.
 // DOM via createElement/textContent only; sport colours through the CSSOM.
-import { eventDays, addDays, formatLongDate, formatMonth, monthOf, WEEKDAYS_SHORT, WEEKDAYS } from './dates.js';
+import { eventDays, addDays, addMonths, iso, formatLongDate, formatMonth, monthOf, WEEKDAYS_SHORT, WEEKDAYS } from './dates.js';
 import { el, card } from './table.js';
 
 export const MAX_CHIPS = 3;
-
-function pad(n) {
-  return String(n).padStart(2, '0');
-}
-
-function iso(d) {
-  // Four-digit year: typing a year into a date field passes through 0202, which must stay a readable ISO date.
-  return `${String(d.getUTCFullYear()).padStart(4, '0')}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())}`;
-}
 
 /** 6 rows × 7 cells of { date, inMonth }; month is 1-based, weekStart 1 = Monday. */
 export function monthGrid(year, month, weekStart = 1) {
@@ -63,10 +54,16 @@ const KEY_DELTA = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7 };
 function onClick(e) {
   const st = bound.get(e.currentTarget);
   const nav = e.target.closest('[data-nav]');
-  if (nav) { if (!nav.disabled) st.opts.onNavigate(nav.dataset.nav); return; }
+  // „Heute“ goes inactive in its own month: the focus moves on to today's cell.
+  if (nav) { if (!nav.disabled) st.opts.onNavigate(nav.dataset.nav, nav.dataset.step === 'today' ? st.opts.ctx.today : undefined); return; }
   const day = e.target.closest('[data-date]');
   if (day) { st.opts.onSelect(day.dataset.date); return; }
-  if (e.target.closest('[data-month-list]')) { st.opts.onSelect(null); return; }
+  if (e.target.closest('[data-month-list]')) {
+    st.opts.onSelect(null);
+    // The button left with the day's list: the heading of the month's list takes the focus.
+    st.listBox.querySelector('.cal-list-title').focus();
+    return;
+  }
   const club = e.target.closest('[data-club]');
   if (club) st.opts.onClub(club.dataset.club);
 }
@@ -84,7 +81,10 @@ function onKey(e) {
     next.tabIndex = 0;
     next.focus();
   } else {
-    bound.get(container).opts.onNavigate(monthOf(target), target);
+    // Beyond the data window there is no month to go to: the focus stays where it is.
+    const { opts } = bound.get(container);
+    const ym = monthOf(target);
+    if (ym >= opts.minMonth && ym <= opts.maxMonth) opts.onNavigate(ym, target);
   }
 }
 
@@ -104,17 +104,37 @@ function chip(e, day, ctx) {
   return c;
 }
 
+/** What stays across renders: the step buttons, so a pressed one keeps the focus, and the title, a live region that speaks when the month changes. */
+function frame() {
+  const step = (name, className, text) => {
+    const b = el('button', className, text);
+    b.type = 'button';
+    b.dataset.step = name;
+    return b;
+  };
+  const prev = step('prev', 'cal-step', '‹');
+  const next = step('next', 'cal-step', '›');
+  const today = step('today', 'button button-quiet cal-today', 'Heute');
+  const title = el('h2', 'cal-title');
+  title.setAttribute('aria-live', 'polite');
+  const nav = el('div', 'cal-nav');
+  nav.append(prev, title, next, today);
+  return { nav, prev, next, today, title, gridBox: el('div', 'cal-grid-wrap'), listBox: el('div', 'cal-list') };
+}
+
 /**
  * opts: { ym 'YYYY-MM', events (filtered, all months), ctx, selected 'YYYY-MM-DD'|null,
- *   minMonth, maxMonth, focus, onNavigate(ym, focusDate?), onSelect(date|null), onClub(id) }
+ *   minMonth, maxMonth, focus, empty: () => Node (for a month without dates),
+ *   onNavigate(ym, focusDate?), onSelect(date|null), onClub(id) }
  */
 export function renderCalendar(container, opts) {
   let st = bound.get(container);
   if (!st) {
-    st = { opts };
+    st = { opts, ...frame() };
     bound.set(container, st);
     container.addEventListener('click', onClick);
     container.addEventListener('keydown', onKey);
+    container.replaceChildren(st.nav, st.gridBox, st.listBox);
   }
   st.opts = opts;
   const { ym, events, ctx, selected, minMonth, maxMonth, focus } = opts;
@@ -122,30 +142,20 @@ export function renderCalendar(container, opts) {
   const grid = monthGrid(year, month);
   const days = grid.flat().map((c) => c.date);
   const byDay = eventsByDay(events, days);
-  const active = document.activeElement;
-  const refocus = focus ? `[data-date="${focus}"]`
-    : container.contains(active) && active.dataset.date ? `[data-date="${active.dataset.date}"]`
-      : container.contains(active) && active.dataset.nav ? `[data-nav="${active.dataset.nav}"]` : null;
+  const active = container.contains(document.activeElement) ? document.activeElement : null;
+  const refocus = focus ?? active?.dataset.date;
+  const step = active?.dataset.step;
 
   // --- navigation
-  const nav = el('div', 'cal-nav');
-  const prev = el('button', 'cal-step', '‹');
-  prev.type = 'button';
-  prev.dataset.nav = ymShift(ym, -1);
-  prev.setAttribute('aria-label', `Vorheriger Monat: ${formatMonth(prev.dataset.nav)}`);
-  prev.disabled = ym <= minMonth;
-  const next = el('button', 'cal-step', '›');
-  next.type = 'button';
-  next.dataset.nav = ymShift(ym, 1);
-  next.setAttribute('aria-label', `Nächster Monat: ${formatMonth(next.dataset.nav)}`);
-  next.disabled = ym >= maxMonth;
-  const title = el('h2', 'cal-title', formatMonth(ym));
-  title.setAttribute('aria-live', 'polite');
-  const todayBtn = el('button', 'button button-quiet cal-today', 'Heute');
-  todayBtn.type = 'button';
-  todayBtn.dataset.nav = monthOf(ctx.today);
-  todayBtn.disabled = ym === monthOf(ctx.today);
-  nav.append(prev, title, next, todayBtn);
+  st.prev.dataset.nav = addMonths(ym, -1);
+  st.prev.setAttribute('aria-label', `Vorheriger Monat: ${formatMonth(st.prev.dataset.nav)}`);
+  st.prev.disabled = ym <= minMonth;
+  st.next.dataset.nav = addMonths(ym, 1);
+  st.next.setAttribute('aria-label', `Nächster Monat: ${formatMonth(st.next.dataset.nav)}`);
+  st.next.disabled = ym >= maxMonth;
+  st.today.dataset.nav = monthOf(ctx.today);
+  st.today.disabled = ym === monthOf(ctx.today);
+  if (st.title.textContent !== formatMonth(ym)) st.title.textContent = formatMonth(ym);
 
   // --- grid
   const table = el('table', 'cal-grid');
@@ -154,7 +164,7 @@ export function renderCalendar(container, opts) {
   const thead = el('thead');
   const hrow = el('tr');
   WEEKDAYS_SHORT.forEach((name, i) => {
-    const th = el('th', i >= 5 ? 'weekend' : undefined);
+    const th = el('th');
     th.scope = 'col';
     th.append(el('span', null, name));
     th.title = WEEKDAYS[i];
@@ -205,41 +215,38 @@ export function renderCalendar(container, opts) {
   table.append(thead, tbody);
 
   // --- list under the grid: the selected day, else the month
-  const listBox = el('div', 'cal-list');
   const monthEvents = eventsInMonth(events, ym);
+  const monthName = formatMonth(ym).split(' ')[0];
   const head = el('div', 'cal-list-head');
   if (selected) {
     const dayEvents = byDay.get(selected) ?? eventsByDay(events, [selected]).get(selected);
     head.append(el('h3', 'cal-list-title', formatLongDate(selected)), el('span', 'cal-list-count', count(dayEvents.length)));
-    const all = el('button', 'link-button', `Ganzen ${formatMonth(ym).split(' ')[0]} zeigen`);
+    const all = el('button', 'link-button', `Ganzen ${monthName} zeigen`);
     all.type = 'button';
     all.dataset.monthList = '1';
     head.append(all);
-    listBox.append(head, dayEvents.length ? agenda(dayEvents, ctx, { single: selected }) : el('p', 'cal-none', 'An diesem Tag stehen keine Termine an.'));
+    st.listBox.replaceChildren(head, dayEvents.length ? agenda(dayEvents, ctx, { single: selected })
+      : monthEvents.length ? el('p', 'cal-none', 'An diesem Tag stehen keine Termine an.') : opts.empty());
   } else {
-    head.append(el('h3', 'cal-list-title', `Termine im ${formatMonth(ym).split(' ')[0]}`), el('span', 'cal-list-count', count(monthEvents.length)));
-    listBox.append(head, monthEvents.length ? agenda(monthEvents, ctx, { ym }) : el('p', 'cal-none', 'In diesem Monat stehen für diese Auswahl keine Termine an.'));
+    const title = el('h3', 'cal-list-title', `Termine im ${monthName}`);
+    title.tabIndex = -1;
+    head.append(title, el('span', 'cal-list-count', count(monthEvents.length)));
+    st.listBox.replaceChildren(head, monthEvents.length ? agenda(monthEvents, ctx, { ym }) : opts.empty());
   }
 
-  container.replaceChildren(nav, el('div', 'cal-grid-wrap'), listBox);
-  container.querySelector('.cal-grid-wrap').append(table);
-  const target = refocus ? container.querySelector(refocus) : null;
-  if (target && !target.disabled) {
-    if (target.dataset.date) {
-      for (const b of container.querySelectorAll('.cal-day')) b.tabIndex = -1;
-      target.tabIndex = 0;
-    }
+  st.gridBox.replaceChildren(table);
+  const target = refocus ? st.gridBox.querySelector(`[data-date="${refocus}"]`) : null;
+  if (target) {
+    for (const b of st.gridBox.querySelectorAll('.cal-day')) b.tabIndex = -1;
+    target.tabIndex = 0;
     target.focus();
+  } else if (step && st[step].disabled) {
+    // The pressed step reached the window's edge and went inactive: the focus moves to the one that still steps.
+    [st.prev, st.next].find((b) => !b.disabled)?.focus();
   }
 }
 
 const count = (n) => (n === 1 ? '1 Termin' : `${n} Termine`);
-
-function ymShift(ym, n) {
-  const [y, m] = ym.split('-').map(Number);
-  const d = new Date(Date.UTC(y, m - 1 + n, 1));
-  return `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}`;
-}
 
 /** Day-grouped cards; a multi-day event is listed on its first day (in the month: on the 1st if it began earlier). */
 function agenda(events, ctx, { single, ym } = {}) {

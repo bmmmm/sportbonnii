@@ -148,6 +148,80 @@ test('previous state from PREVIOUS_STATE_URL, shape-checked', async () => {
   const empty = await mkdtemp(join(tmpdir(), 'sb-empty-'));
   const g = await run({ ...opts(empty, reg, servingFetch(garbage)), previousStateUrl: 'https://live.example/data/' });
   assert.equal(g.events.length, 0, 'a previous state of the wrong shape is ignored');
+  assert.match(g.summary, /^previous state: the published one failed the shape check — treated as a first run$/m);
+});
+
+test('the published previous state: a 404 is the first deploy, any other failure is tried three times and then named', async () => {
+  const reg = await tempRegistry(REG);
+  const site = await mkdtemp(join(tmpdir(), 'sb-site-'));
+  const good = { 'https://rc.example/k.ics': await fixture('ical/edge-cases.ics'), 'https://other.example/z.ics': await fixture('ical/vtimezone.ics') };
+  const published = await run(opts(site, reg, servingFetch(good)));
+  const live = { 'https://live.example/data/events.json': await readFile(join(site, 'events.json'), 'utf8'), 'https://live.example/data/status.json': await readFile(join(site, 'status.json'), 'utf8') };
+  const down = { 'https://rc.example/k.ics': new Error('down'), 'https://other.example/z.ics': new Error('down'), ...live };
+  // `file` answers from `answers` in turn (a status, an Error to throw, or 200 for the real body) and stays on the last one.
+  const go = async (answers, file = 'events.json') => {
+    const inner = servingFetch(down);
+    const pauses = [];
+    const logged = [];
+    let attempts = 0;
+    const fetchImpl = async (url, init) => {
+      if (String(url) !== `https://live.example/data/${file}`) return inner(url, init);
+      const answer = answers[Math.min(attempts++, answers.length - 1)];
+      if (answer instanceof Error) throw answer;
+      return answer === 200 ? inner(url, init) : new Response('', { status: answer });
+    };
+    const res = await run({ ...opts(await mkdtemp(join(tmpdir(), 'sb-fresh-')), reg, fetchImpl), previousStateUrl: 'https://live.example/data/',
+      sleep: async (ms) => { pauses.push(ms); }, log: (line) => logged.push(line) });
+    return { res, attempts, pauses, logged };
+  };
+
+  for (const file of ['events.json', 'status.json']) {
+    const none = await go([404], file);
+    assert.equal(none.attempts, 1, `a 404 for ${file} is not asked again`);
+    assert.deepEqual(none.pauses, []);
+    assert.equal(none.res.events.length, 0);
+    assert.match(none.res.summary, /^previous state: none \(first run\)$/m);
+    assert.ok(none.logged.includes('previous state: none (first run)'));
+  }
+
+  const third = await go([503, new Error('fetch failed'), 200]);
+  assert.equal(third.attempts, 3);
+  assert.deepEqual(third.pauses, [3000, 3000]);
+  assert.equal(third.res.events.length, published.events.length, 'the third answer is the state the failing sources keep');
+  assert.match(third.res.summary, new RegExp(`^previous state: ${published.events.length} events from https://live\\.example/data/$`, 'm'));
+  assert.deepEqual(third.logged.filter((l) => l.includes('attempt')),
+    ['previous state: attempt 1 of 3 failed (HTTP 503 for events.json)', 'previous state: attempt 2 of 3 failed (fetch failed)']);
+
+  const never = await go([503]);
+  assert.equal(never.attempts, 3, 'three attempts, not more');
+  assert.deepEqual(never.pauses, [3000, 3000]);
+  assert.equal(never.res.events.length, 0);
+  assert.match(never.res.summary, /^previous state: not available after 3 attempts \(`HTTP 503 for events\.json`\) — treated as a first run$/m);
+  assert.doesNotMatch(never.res.summary, /first run\)/);
+  assert.ok(never.logged.includes('previous state: not available after 3 attempts (HTTP 503 for events.json) — treated as a first run'));
+});
+
+test('a kept title with feed furniture comes out tidy under another build, and that alone is no news', async () => {
+  const reg = await tempRegistry(REG);
+  const out = await mkdtemp(join(tmpdir(), 'sb-tidy-'));
+  const good = { 'https://rc.example/k.ics': await fixture('ical/edge-cases.ics'), 'https://other.example/z.ics': await fixture('ical/vtimezone.ics') };
+  const first = await run({ ...opts(out, reg, servingFetch(good)), build: 'abc123' });
+  // An earlier build published the titles as the feed wrote them.
+  const untidy = async () => {
+    const doc = JSON.parse(await readFile(join(out, 'events.json'), 'utf8'));
+    for (const e of doc.events) if (e.source === 'rc-test/kalender') e.title = `⚽️ ${e.title}`;
+    await writeFile(join(out, 'events.json'), JSON.stringify(doc));
+  };
+  await untidy();
+  const answered = await run({ ...opts(out, reg, servingFetch(good)), build: 'def456', now: new Date('2026-10-15T10:00:00Z') });
+  assert.deepEqual(answered.events, first.events);
+  assert.deepEqual(answered.status, first.status, '`changed` does not move: both sides are tidied');
+  assert.match(answered.summary, /\| rc-test\/kalender \| ok \| \d+ \| ±0 \| unchanged \|/);
+  await untidy();
+  const broken = { ...good, 'https://rc.example/k.ics': new Error('connect ECONNREFUSED') };
+  const kept = await run({ ...opts(out, reg, servingFetch(broken)), build: 'ghi789', now: new Date('2026-10-16T10:00:00Z') });
+  assert.equal(kept.status['rc-test/kalender'].state, 'error');
+  assert.deepEqual(kept.events, first.events);
 });
 
 test('an invalid registry stops the run', async () => {
@@ -200,6 +274,25 @@ test('a new build applies placeholder exclusions and unknown times even when a s
   assert.equal(next.events[0].timeUnknown, true);
   assert.equal(next.events[0].start, '2026-10-20');
   assert.deepEqual(checkSiteData(await readOut(out)), []);
+});
+
+test('a kept title loses its furniture before the exclusions are replayed', async () => {
+  const doc = { clubs: [{ ...REG.clubs[0], sources: [REG.clubs[0].sources[0]] }], platforms: [] };
+  const reg = await tempRegistry(doc);
+  const out = await mkdtemp(join(tmpdir(), 'sb-replay-'));
+  const body = 'BEGIN:VCALENDAR\r\nVERSION:2.0\r\n' + ['Training', 'Heimspiel'].map((title, i) => `BEGIN:VEVENT\r\nUID:replay-${i}\r\nDTSTART;TZID=Europe/Berlin:2026102${i}T170000\r\nDTEND;TZID=Europe/Berlin:2026102${i}T183000\r\nSUMMARY:${title}\r\nEND:VEVENT\r\n`).join('') + 'END:VCALENDAR\r\n';
+  const first = await run({ ...opts(out, reg, servingFetch({ 'https://rc.example/k.ics': body })), build: 'old' });
+  assert.equal(first.events.length, 2);
+  // An earlier build published the feed's emoji; today's registry excludes the whole title.
+  const stored = JSON.parse(await readFile(join(out, 'events.json'), 'utf8'));
+  for (const e of stored.events) e.title = `⚽️ ${e.title}`;
+  await writeFile(join(out, 'events.json'), JSON.stringify(stored));
+  const owner = doc.clubs[0];
+  Object.assign(owner.sources[0], { exclude: ['=Training'] });
+  await writeFile(join(reg, 'clubs', `${owner.id}.json`), canonicalJson(owner));
+  const next = await run({ ...opts(out, reg, servingFetch({})), build: 'new' });
+  assert.equal(next.status['rc-test/kalender'].state, 'error');
+  assert.deepEqual(next.events.map((e) => e.title), ['Heimspiel']);
 });
 
 test('a season warning is re-evaluated on a 304 without changing status, events or feeds', async () => {

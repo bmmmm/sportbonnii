@@ -3,20 +3,40 @@
 // the clock frozen at 2026-10-14 14:00 Berlin and the browser in
 // America/New_York — the page must still show Bonn dates and times.
 //
-// Checks: rows per sport chip and per kind chip equal what state.js computes
-// in Node, with the kind badges; the page opens on this week's home games and
+// Checks: before the data is in, the footer already waits below the fold;
+// rows per sport chip (with every other filter lifted, and at least five
+// sports that list dates) and per kind chip equal what state.js computes
+// in Node, with the kind badges; "Alle Sportarten", "Alle Arten" and "Filter
+// zurücksetzen" hand the focus on; the page opens on this week's home games and
 // "Auswärts" shows the away games; the visitor's filter choices come back on a
 // bare address, a link decides alone, a club link and a tampered value leave
-// them be; a club the filters empty offers its whole calendar,
-// a club link opens it unfiltered; a title opens its detail with a one-event
-// .ics, a place at a club venue opens the map there; the hash restores a view after a reload; the
-// weekly training after the DST end lands on Tuesday 19:00; 390 px shows
-// cards and the agenda; an <img onerror> title stays text; the .ics download
+// them be; a club the filters empty offers its whole calendar — in the table,
+// in the calendar's month and on the map —, a club link opens it unfiltered;
+// a title opens its detail in place (the table and the count stay as they
+// are) with a one-event .ics, a place at a club venue opens the map there; a
+// day's further rows keep their date for screen readers, a time in words is
+// marked; the hash restores a view after a reload; the
+// weekly training after the DST end lands on Tuesday 19:00; the calendar
+// keeps the keyboard focus (month steps, the window's edge, "Heute", the
+// month list, the arrow keys); 390 px shows
+// cards, the agenda and the subscribe panel within the screen; 820 px shows
+// cards, 1000 and 1100 px the table with at least 200 px for its titles, none
+// of them wider than the page; an <img onerror> title stays text; the .ics download
 // carries exactly the shown dates; the stale banner appears after 48 h; the
-// club directory; the map: no tile before its tab opens, a marker per venue
-// with the dates state.js and map.js compute, zoom and drag; no console error,
+// club directory, the footer's „Quellen“ lands on its sources; the tabs open
+// on Enter, so the arrow keys pass the Karte without a tile; the map: no tile
+// before its tab opens, a marker per venue
+// with the dates state.js and map.js compute, zoom and drag, the venue name
+// as the only live text; with more dates than one page (written into the
+// scratch copy), "Weitere … anzeigen" appends the next ones where it stood,
+// in the table and the cards, and two venues on one spot fan out; no console error,
 // CSP violation, exception or request beyond the dev server (OSM tiles are
 // answered inside the browser with a 1×1 PNG, so the gate stays offline).
+//
+// Nothing waits for time to pass: a load is awaited by its own document being
+// ready (never the one before it), a click by two animation frames, a moving
+// target by its rest. A wait that runs out is a failure, and a browser that
+// went away ends every pending call (cdp.mjs).
 //
 // Needs Chrome and Node ≥ 22, outside a command sandbox (loopback server).
 // Usage: node scripts/browser-gate/run.mjs [--keep]    CHROME=<path> overrides the binary
@@ -31,6 +51,7 @@ import { fileURLToPath } from 'node:url';
 import { openTarget } from './cdp.mjs';
 import { applyFilters, defaultState } from '../../site/state.js';
 import { mapPlaces, eventVenue, TILE_URL } from '../../site/map.js';
+import { PAGE } from '../../site/table.js';
 import { KIND_IDS } from '../../site/kinds.js';
 
 const ROOT = fileURLToPath(new URL('../../', import.meta.url));
@@ -39,6 +60,11 @@ const NOW = Date.parse('2026-10-14T12:00:00Z'); // 14:00 in Bonn
 const TODAY = '2026-10-14';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+/** `promise`, or an error once it has not settled within `ms`. */
+const within = (promise, ms, what) => new Promise((done, bad) => {
+  const timer = setTimeout(() => bad(new Error(`timed out after ${ms} ms waiting for ${what}`)), ms);
+  promise.then(done, bad).finally(() => clearTimeout(timer));
+});
 const log = (...a) => console.error(new Date().toISOString().slice(11, 19), ...a);
 const failures = [];
 const fail = (msg) => { failures.push(msg); console.log('FAIL', msg); };
@@ -93,7 +119,10 @@ async function cleanup() {
 }
 process.on('SIGINT', async () => { await cleanup(); process.exit(130); });
 
-/** The init script: frozen clock, alert/print traps. Runs before the page's own scripts (and outside its CSP). */
+/**
+ * The init script: frozen clock, alert/print traps. Runs before the page's own scripts (and outside its CSP).
+ * Only `Date` stands still: timers, animation frames and performance.now() run, so the waits below use those.
+ */
 const initScript = (now) => `(() => {
   const NOW = ${now};
   const Real = Date;
@@ -144,41 +173,115 @@ try {
   // OSM tiles never leave the machine: the browser gets a 1×1 PNG for each.
   const served = new Set();
   const PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=';
+  const TILES = { urlPattern: `${TILE_URL}*` };
+  const isTile = (u) => u.startsWith(TILE_URL);
+  /** Set while a check keeps a data file waiting (1b): called with the paused request's id. */
+  let held = null;
   t.on('Fetch.requestPaused', (p) => {
+    if (!isTile(p.request.url)) {
+      if (held) held(p.requestId);
+      else t.send('Fetch.continueRequest', { requestId: p.requestId }).catch(() => {});
+      return;
+    }
     served.add(p.request.url);
     t.send('Fetch.fulfillRequest', { requestId: p.requestId, responseCode: 200, responseHeaders: [{ name: 'Content-Type', value: 'image/png' }], body: PNG }).catch(() => {});
   });
-  await t.send('Fetch.enable', { patterns: [{ urlPattern: `${TILE_URL}*` }] });
-  const isTile = (u) => u.startsWith(TILE_URL);
+  await t.send('Fetch.enable', { patterns: [TILES] });
   await t.send('Network.setCacheDisabled', { cacheDisabled: true });
   await t.send('Emulation.setTimezoneOverride', { timezoneId: 'America/New_York' });
   await t.send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false });
   let initId = (await t.send('Page.addScriptToEvaluateOnNewDocument', { source: initScript(NOW) })).identifier;
 
   const evaluate = (expr) => t.evaluate(expr);
-  async function waitFor(expr, ms = 4000) {
+  // --- waiting: always for a condition in the page, never for time. A wait that runs out fails the gate; none passes in silence.
+  /** Polls `expr` in the page until it holds; false once `ms` are over. An evaluation that throws (no document yet, its context gone with a navigation) is "not yet". */
+  async function poll(expr, ms) {
     const end = Date.now() + ms;
-    while (Date.now() < end) {
-      if (await evaluate(expr).catch(() => false)) return true;
-      await sleep(80);
+    for (;;) {
+      if (await evaluate(expr).catch((e) => { if (t.gone) throw e; return false; })) return true;
+      if (Date.now() >= end) return false;
+      await sleep(15);
     }
+  }
+  /** Waits for `expr` to hold. Running out of time is a failure of its own, whatever the check after it says. */
+  async function waitFor(expr, what, ms = 4000) {
+    if (await poll(expr, ms)) return true;
+    fail(`timed out after ${ms} ms waiting for ${what}`);
     return false;
   }
-  const ready = `document.body.classList.contains('is-ready')`;
+  const ready = `document.body?.classList.contains('is-ready') === true`;
+  /**
+   * The document `mine` names is there, rendered, and its typeface is in. `mine` matters: the document before a
+   * navigation or a reload is ready too and would answer for the new one. A face that arrived after the first render
+   * would move what the checks measure (font-display: swap), so every declared face is loaded first.
+   */
+  async function arrive(mine, what) {
+    if (!await poll(`${mine} && ${ready}`, 8000)) {
+      const why = [...exceptions, ...loud].slice(-3).join(' | ') || await evaluate(`document.getElementById('load-error').textContent`).catch(() => '?');
+      throw new Error(`page did not become ready (${what}): ${why}`);
+    }
+    await evaluate(`Promise.all([...document.fonts].map((f) => f.load())).then(() => true)`).catch((e) => { throw t.gone ? e : new Error(`the page's typeface did not load (${what}): ${e.message}`); });
+  }
   let loads = 0;
   // A fresh query per load: navigating to the same document with another hash would only fire hashchange.
+  // The query also names the load's document (see arrive); the page keeps it in every address it writes.
   // The kept filter choices belong to the browser profile, not to a load: each load starts with none unless it is about them (`keep`).
-  async function open(hash = '', { keep = false } = {}) {
+  /** Starts a load; resolves to the page expression that holds in its document only. */
+  async function navigate(hash = '', { keep = false } = {}) {
     if (!keep) await evaluate(`try { localStorage.clear(); } catch {} true`);
-    await t.send('Page.navigate', { url: `${BASE}index.html?load=${++loads}${hash}` });
-    await sleep(150);
-    if (!await waitFor(ready, 8000)) {
-      const why = [...exceptions, ...loud].slice(-3).join(' | ') || await evaluate(`document.getElementById('load-error').textContent`).catch(() => '?');
-      throw new Error(`page did not become ready (${hash || 'no hash'}): ${why}`);
-    }
+    const search = `?load=${++loads}`;
+    await t.send('Page.navigate', { url: `${BASE}index.html${search}${hash}` });
+    return `location.search === '${search}'`;
+  }
+  async function open(hash = '', opts) {
+    await arrive(await navigate(hash, opts), hash || 'no hash');
   }
   const rows = () => evaluate(`document.querySelectorAll('#table tbody tr').length`);
-  const settle = () => sleep(120);
+  /**
+   * Two animation frames in the page. The page answers a click or a key within its handler, so the DOM is already what
+   * it will be; after two frames the browser has also rendered it, and what the page leaves to its next frame (the
+   * map's redraw after a drag) has run. Throws when no frame comes.
+   */
+  const settle = () => evaluate(`new Promise((done, bad) => {
+    const late = setTimeout(() => bad(new Error('no animation frame within 2 s')), 2000);
+    requestAnimationFrame(() => requestAnimationFrame(() => { clearTimeout(late); done(true); }));
+  })`);
+  /**
+   * Resolves once the element `expr` names and the page's scroll position have not moved for six frames; `centre`
+   * scrolls the element to the middle first, and again whenever it moved. Cards are laid out lazily
+   * (content-visibility): they take their real height a few frames after a jump. Throws when nothing comes to rest.
+   */
+  const rest = (expr, { centre = false } = {}) => evaluate(`(async () => {
+    const n = ${expr};
+    const place = () => Math.round(n.getBoundingClientRect().top) + '/' + Math.round(scrollY);
+    for (let still = 0, at = null, i = 0; still < 6; i++) {
+      if (i === 120) throw new Error('no rest within 120 frames: ' + ${JSON.stringify(expr)});
+      if (place() === at) still++;
+      else { still = 0; ${centre ? `n.scrollIntoView({ block: 'center' });` : ''} at = place(); }
+      await new Promise((r) => { requestAnimationFrame(r); setTimeout(r, 50); });
+    }
+    const r = n.getBoundingClientRect();
+    return { x: r.x + r.width / 2, y: r.y + r.height / 2, scrollY: Math.round(scrollY) };
+  })()`);
+  /** A real key press on the focused element. */
+  const key = async (name, code, text) => {
+    await t.send('Input.dispatchKeyEvent', { type: 'keyDown', key: name, code: name, windowsVirtualKeyCode: code, ...(text ? { text } : {}) });
+    await t.send('Input.dispatchKeyEvent', { type: 'keyUp', key: name, code: name, windowsVirtualKeyCode: code });
+  };
+  /** A real left click on the middle of the element `expr` names, brought into view and at rest first; resolves to the scroll position it was clicked at. */
+  const clickAt = async (expr) => {
+    const p = await rest(expr, { centre: true });
+    await t.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: p.x, y: p.y, button: 'left', clickCount: 1 });
+    await t.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: p.x, y: p.y, button: 'left', clickCount: 1 });
+    await settle();
+    return p.scrollY;
+  };
+  /**
+   * A tile that must not load needs no waiting: the request log is in order with the answers (a request the page
+   * started is announced before a later evaluate answers), and a map that was never drawn holds no tile element.
+   */
+  const tilesAsked = async () => requests.filter(isTile).length + await evaluate(`document.querySelectorAll('#map .map-tile').length`);
+  const tabNow = `document.querySelector('[role=tab][aria-selected=true]').dataset.view`;
 
   // --- 1. first load, the visitor's zone is New York
   await open();
@@ -191,23 +294,48 @@ try {
   check(await evaluate(`document.getElementById('checked').textContent.includes('heute, 12:23 Uhr')`), 'check time in Bonn time, relative ("heute, 12:23 Uhr")', `header says ${await evaluate(`document.getElementById('checked').textContent`)}`);
   check(await evaluate(`document.getElementById('stale').hidden`), 'no stale banner for fresh data', 'stale banner shown for fresh data');
 
-  // --- 2. every visible chip narrows the table to what state.js computes
+  // --- 1b. before the data is in, the page already has its height: the footer waits below the fold and is not pushed there
+  // One data file is kept waiting, so the document stands as it is before its first render for as long as the measuring takes.
+  const asked = new Promise((got) => { held = got; });
+  await t.send('Fetch.enable', { patterns: [TILES, { urlPattern: `${BASE}data/meta.json*` }] });
+  const early = await navigate();
+  const heldId = await within(asked, 8000, 'the page to ask for data/meta.json');
+  const before = await evaluate(`({ mine: ${early}, ready: ${ready}, footer: Math.round(document.querySelector('.site-footer').getBoundingClientRect().top), height: innerHeight })`);
+  held = null;
+  await t.send('Fetch.continueRequest', { requestId: heldId });
+  await t.send('Fetch.enable', { patterns: [TILES] });
+  await arrive(early, 'after the kept data file');
+  check(before.mine && !before.ready && before.footer >= before.height, `before the data is in, the footer stays below the fold (at ${before.footer} px of ${before.height})`, `footer before the first render: ${JSON.stringify(before)}`);
+
+  // --- 2. every sport chip narrows the table to what state.js computes
+  // Under no other filter: the default view (this week's home games) leaves most sports without a date, and 0 rows = 0 expected proves nothing.
+  const ALL = { art: [], ort: 'alle', zeit: 'alle' };
+  const MIN_FILLED = 5;
+  await open('#art=alle&ort=alle&zeit=alle');
   await evaluate(`document.querySelector('#sport-chips [data-more]')?.click(), true`);
   await settle();
   const chipIds = await evaluate(`[...document.querySelectorAll('#sport-chips [data-sport]')].map((b) => b.dataset.sport)`);
   const mismatches = [];
+  const filled = [];
   for (const id of chipIds) {
     await evaluate(`document.querySelector('#sport-chips [data-sport="${id}"]').click(), true`);
     await settle();
     const got = await evaluate(`document.querySelector('#table .empty') ? 0 : document.querySelectorAll('#table tbody tr').length`);
-    const want = expectRows({ sport: [id] });
+    const want = expectRows({ ...ALL, sport: [id] });
     const label = Number(await evaluate(`document.querySelector('#sport-chips [data-sport="${id}"] .count').textContent`));
-    if (got !== want || label !== want) mismatches.push(`${id}: ${got} rows, chip says ${label}, expected ${want}`);
+    if (got !== Math.min(want, PAGE) || label !== want) mismatches.push(`${id}: ${got} rows, chip says ${label}, expected ${want}`);
+    if (got) filled.push(id);
     await evaluate(`document.querySelector('#sport-chips [data-sport="${id}"]').click(), true`);
     await settle();
   }
   check(chipIds.length === sports.length && !mismatches.length, `${chipIds.length} sport chips: rows and counts match state.js`, `chip counts: ${mismatches.join('; ') || `${chipIds.length} chips`}`);
+  // The loop above only proves something where a chip lists dates: the snapshot must hold enough such sports, and the page must show each.
+  const wantFilled = sports.filter((s) => expectRows({ ...ALL, sport: [s.id] }) > 0).map((s) => s.id);
+  check(wantFilled.length >= MIN_FILLED && [...filled].sort().join() === [...wantFilled].sort().join(), `${filled.length} of them list dates (${filled.join(', ')})`,
+    wantFilled.length < MIN_FILLED ? `the fixture no longer exercises the sport chips: ${wantFilled.length} sports have upcoming dates (${wantFilled.join(', ') || 'none'}), the check needs ${MIN_FILLED}`
+      : `sport chips with dates: ${filled.join(', ') || 'none'}, expected ${wantFilled.join(', ')}`);
   // Every kind chip likewise, starting from "Alle Arten" (the page opens on games); a match or training row carries its badge, an event none.
+  await open();
   await evaluate(`document.getElementById('kind-clear').click(), true`);
   await settle();
   check(await evaluate('location.hash') === '#art=alle' && await rows() === expectRows({ art: [] }), '"Alle Arten" lifts the default kind filter (#art=alle)', `kind clear: ${await evaluate('location.hash')}`);
@@ -227,6 +355,32 @@ try {
     await settle();
   }
   check(kindIds.join() === KIND_IDS.join() && !kindMismatches.length, `${kindIds.length} kind chips: rows, counts and badges match state.js`, `kind chips: ${kindMismatches.join('; ') || kindIds.join()}`);
+  // A pressed sport without dates folds away when it is released: the focus goes to the toggle that now holds it.
+  const idle = sports.find((s) => !events.some((e) => e.sports.includes(s.id))).id;
+  await open(`#sport=${idle}`);
+  await evaluate(`(() => { const b = document.querySelector('#sport-chips [data-sport="${idle}"]'); b.focus(); b.click(); return true; })()`);
+  await settle();
+  const folded = await evaluate(`({ gone: !document.querySelector('#sport-chips [data-sport="${idle}"]'), more: document.activeElement?.dataset?.more === '1', inChips: document.getElementById('sport-chips').contains(document.activeElement), hash: location.hash })`);
+  check(folded.gone && folded.more && folded.inChips && folded.hash === '', 'a released sport chip without dates folds away and hands the focus to the chip toggle', `folded chip (${idle}): ${JSON.stringify(folded)}`);
+  // "Alle Sportarten", "Alle Arten" and "Filter zurücksetzen" hide themselves with the click (a real one: the button has
+  // the focus when it goes): their chips, or the count, take the focus over — it never falls back to the page.
+  const focusNow = () => evaluate(`(() => { const a = document.activeElement; return { tag: a?.tagName ?? null, id: a?.id ?? '', chip: a?.dataset?.sport ?? a?.dataset?.kind ?? null,
+    inSports: document.getElementById('sport-chips').contains(a), inKinds: document.getElementById('kind-chips').contains(a), hash: location.hash,
+    shown: ['sport-clear', 'kind-clear', 'reset'].filter((id) => !document.getElementById(id).hidden) }; })()`);
+  await open('#sport=rugby');
+  const allShown = await focusNow();
+  await clickAt(`document.getElementById('sport-clear')`);
+  const sportCleared = await focusNow();
+  check(allShown.shown.includes('sport-clear') && sportCleared.hash === '' && !sportCleared.shown.includes('sport-clear') && sportCleared.inSports && sportCleared.tag !== 'BODY',
+    `"Alle Sportarten" hands the focus to the sport chips (${sportCleared.chip})`, `focus after "Alle Sportarten": ${JSON.stringify({ allShown, sportCleared })}`);
+  await clickAt(`document.getElementById('kind-clear')`);
+  const kindCleared = await focusNow();
+  check(allShown.shown.includes('kind-clear') && kindCleared.hash === '#art=alle' && !kindCleared.shown.includes('kind-clear') && kindCleared.inKinds && kindCleared.tag !== 'BODY',
+    `"Alle Arten" hands the focus to the kind chips (${kindCleared.chip})`, `focus after "Alle Arten": ${JSON.stringify({ allShown, kindCleared })}`);
+  await clickAt(`document.getElementById('reset')`);
+  const wasReset = await focusNow();
+  check(kindCleared.shown.includes('reset') && wasReset.hash === '' && !wasReset.shown.includes('reset') && wasReset.id === 'result' && wasReset.tag !== 'BODY',
+    '"Filter zurücksetzen" hands the focus to the count', `focus after "Filter zurücksetzen": ${JSON.stringify({ kindCleared, wasReset })}`);
 
   // --- 2b. home/away: the page opens on games without the recognised away games
   await open();
@@ -258,6 +412,20 @@ try {
   await settle();
   check(await evaluate('location.hash') === '#art=alle&ort=alle&verein=bonn-gamecocks&zeit=alle' && await rows() === gcAll && await evaluate(`document.activeElement?.id`) === 'result',
     'its button shows the club\'s whole calendar (#art=alle&ort=alle&zeit=alle), focus on the count', `unfiltered: ${await evaluate('location.hash')} / ${await rows()} / ${await evaluate('document.activeElement?.id')}`);
+  // The calendar likewise, for its month: October holds the training, November nothing the filters could hide.
+  const emptyMonth = () => evaluate(`({ title: document.querySelector('#calendar .empty-title')?.textContent ?? null, hidden: document.querySelector('#calendar .empty-hidden')?.textContent ?? null, actions: [...document.querySelectorAll('#calendar .empty-actions button')].map((b) => b.textContent), result: document.getElementById('result').textContent })`);
+  await open('#ansicht=kalender&verein=bonn-gamecocks&monat=2026-11');
+  const gcNovember = await emptyMonth();
+  await open('#ansicht=kalender&verein=bonn-gamecocks');
+  const gcMonth = await emptyMonth();
+  check(gcMonth.title === 'In diesem Monat stehen für diese Auswahl keine Termine an.' && gcMonth.hidden === '1 Termin ist durch Filter ausgeblendet.' && gcMonth.result === '0 Termine im Oktober'
+    && gcMonth.actions.join('|') === '1 Termin von Bonn Gamecocks zeigen|Filter zurücksetzen' && gcNovember.title === gcMonth.title && gcNovember.hidden === null && gcNovember.actions.join('|') === 'Filter zurücksetzen',
+    'a calendar month the filters empty says how many of its dates they hide and offers them; a month without any offers only the reset', `empty month: ${JSON.stringify({ gcMonth, gcNovember })}`);
+  await evaluate(`(() => { const b = document.querySelector('#calendar [data-unfiltered]'); b?.focus(); b?.click(); return true; })()`);
+  await settle();
+  const gcShown = await evaluate(`({ hash: location.hash, cards: [...document.querySelectorAll('#calendar .agenda .card .title')].map((x) => x.textContent), result: document.getElementById('result').textContent, focus: document.activeElement?.id })`);
+  check(gcShown.hash === '#ansicht=kalender&art=alle&ort=alle&verein=bonn-gamecocks&zeit=alle' && gcShown.cards.length === 1 && gcShown.result === '1 Termin im Oktober' && gcShown.focus === 'result',
+    'its button shows the club\'s dates in the calendar, focus on the count', `unfiltered month: ${JSON.stringify(gcShown)}`);
   // A club name in the table opens all of that club's dates, whatever the filters were.
   await open('#sport=rugby&q=heim');
   await evaluate(`document.querySelector('#table tbody [data-club="rc-bonn-rhein-sieg"]').click(), true`);
@@ -281,6 +449,8 @@ try {
         && r.querySelector('.detail-toggle').getAttribute('aria-label') === 'Details: ' + r.querySelector('a.title').firstChild.textContent) };
   })()`);
   const closed = await detailInfo();
+  // Marks for the in-place check below: the table node, and every write to the count (a live region).
+  await evaluate(`(() => { document.querySelector('#table table').__gate = 'kept'; globalThis.__resultWrites = 0; new MutationObserver((r) => { globalThis.__resultWrites += r.length; }).observe(document.getElementById('result'), { childList: true, characterData: true, subtree: true }); return true; })()`);
   await evaluate(`[...document.querySelectorAll('#table tbody .title-button')].find((b) => b.textContent === ${JSON.stringify(game)}).focus(), true`);
   await evaluate(`document.activeElement.click(), true`);
   await settle();
@@ -301,12 +471,46 @@ try {
     return { name, vevents: (text.match(/BEGIN:VEVENT/g) || []).length, summary: text.includes('SUMMARY:Heimspiel gegen RK Heusenstamm') };
   })()`);
   check(one.vevents === 1 && one.summary && one.name === 'sportbonnii-heimspiel-gegen-rk-heusenstamm.ics', '"In meinen Kalender" saves exactly that one date', `one-event ics: ${JSON.stringify(one)}`);
+  // The toggle changes its own row and card: the table is the node it was, another title closes the first detail, a second click its own.
+  const inPlace = await evaluate(`(() => {
+    const now = (toggle) => ({ kept: document.querySelector('#table table').__gate === 'kept', open: [...document.querySelectorAll('#table tbody [aria-expanded="true"]')].map((b) => b.closest('tr').querySelector('.title').textContent),
+      rows: document.querySelectorAll('#table tr.detail-row').length, cards: document.querySelectorAll('#table .card .detail').length, focused: document.activeElement === toggle, writes: globalThis.__resultWrites });
+    const first = now(document.querySelector('#table tbody [aria-expanded="true"]'));
+    const other =[...document.querySelectorAll('#table tbody [data-detail]')].find((b) => b.getAttribute('aria-expanded') === 'false');
+    const title = other.closest('tr').querySelector('.title').textContent;
+    other.focus(); other.click();
+    const second = { ...now(other), below: other.closest('tr').nextElementSibling?.className ?? null };
+    other.click();
+    return { first, title, second, closed: now(other) };
+  })()`);
+  await settle();
+  const writes = await evaluate('globalThis.__resultWrites');
+  check(inPlace.first.kept && inPlace.first.focused && inPlace.first.open.join() === game && inPlace.first.rows === 1 && inPlace.first.cards === 1
+    && inPlace.second.kept && inPlace.second.focused && inPlace.second.open.join() === inPlace.title && inPlace.second.rows === 1 && inPlace.second.cards === 1 && inPlace.second.below === 'detail-row'
+    && inPlace.closed.kept && inPlace.closed.focused && !inPlace.closed.open.length && inPlace.closed.rows === 0 && inPlace.closed.cards === 0 && writes === 0,
+    'a detail opens and closes in place: the table is not rebuilt, one detail at a time, the count is not written again', `detail in place: ${JSON.stringify({ inPlace, writes })}`);
   // A place that is no club venue stays text; one that is opens the Karte with that venue selected.
   await open('#art=alle');
   const places2 = await evaluate(`[...document.querySelectorAll('#table tbody tr:not(.detail-row) .col-ort')].map((td) => [td.textContent, td.querySelector('[data-place]')?.dataset.place ?? null])`);
   const wantPlaces = applyFilters(events, { ...defaultState(), art: [] }, ctx).map((e) => [e.location, eventVenue(e, ctx.clubsById.get(e.club)) === -1 ? null : `${e.club}/${eventVenue(e, ctx.clubsById.get(e.club))}`]);
   check(JSON.stringify(places2.map(([, id]) => id).sort()) === JSON.stringify(wantPlaces.map(([, id]) => id).sort()) && places2.some(([, id]) => id === null) && places2.some(([, id]) => id),
     'a place is a map button exactly where map.js finds a club venue', `places: ${JSON.stringify({ places2, wantPlaces })}`);
+  // Every row carries its date: a day's further rows keep it for screen readers only. A time in words is marked for the stylesheet.
+  await open('#art=alle&ort=alle&zeit=alle');
+  const hooks = await evaluate(`(() => {
+    const trs = [...document.querySelectorAll('#table tbody tr')];
+    const dates = trs.map((tr) => tr.querySelector('.col-datum .date')?.textContent ?? '');
+    const repeats = trs.filter((tr) => !tr.classList.contains('day-start'));
+    const tiny = (n) => { const r = n.getBoundingClientRect(); return r.width <= 1 && r.height <= 1; };
+    return { label: document.querySelector('#table table').getAttribute('aria-label'), rows: trs.length, dated: dates.filter(Boolean).length, days: new Set(dates).size, repeats: repeats.length,
+      hidden: repeats.every((tr) => { const d = tr.querySelector('.col-datum .date.visually-hidden'); return d && tiny(d) && !tr.querySelector('.rel') && d.textContent === tr.previousElementSibling.querySelector('.date').textContent; }),
+      shown: trs.filter((tr) => tr.classList.contains('day-start')).every((tr) => !tiny(tr.querySelector('.col-datum .date'))),
+      mismarked: [...document.querySelectorAll('#table .time')].filter((x) => x.classList.contains('time-word') === /^\\d/.test(x.textContent)).length,
+      words: [...new Set([...document.querySelectorAll('#table tbody .time-word')].map((x) => x.textContent))].sort() };
+  })()`);
+  check(hooks.label === 'Termine' && hooks.rows === expectRows({ art: [], ort: 'alle', zeit: 'alle' }) && hooks.dated === hooks.rows && hooks.repeats > 0 && hooks.rows - hooks.repeats === hooks.days && hooks.hidden && hooks.shown
+    && hooks.mismarked === 0 && hooks.words.join('|') === 'Uhrzeit noch offen|ganztägig',
+    `the table is named; all ${hooks.rows} rows carry their date, hidden from the eye on a day's ${hooks.repeats} further rows; times in words are marked`, `table hooks: ${JSON.stringify(hooks)}`);
   await open();
   await evaluate(`document.getElementById('kind-clear').click(), true`);
   await settle();
@@ -324,9 +528,10 @@ try {
   await settle();
   const hash = await evaluate('location.hash');
   check(hash === '#ansicht=kalender&sport=rugby&art=training&zeit=monat&monat=2026-11', `filters write the hash (${hash})`, `hash after clicks: ${hash}`);
+  // The document that is reloaded carries a mark the new one lacks: without it the old one, ready as it is, would answer.
+  await evaluate(`globalThis.__gateBeforeReload = true`);
   await t.send('Page.reload', { ignoreCache: true });
-  await sleep(150);
-  await waitFor(ready, 8000);
+  await arrive('!globalThis.__gateBeforeReload', 'after the reload');
   const restored = await evaluate(`({ title: document.querySelector('.cal-title')?.textContent, tab: document.querySelector('[role=tab][aria-selected=true]').dataset.view, pressed: [...document.querySelectorAll('#sport-chips [aria-pressed=true]')].map((b) => b.dataset.sport), kinds: [...document.querySelectorAll('#kind-chips [aria-pressed=true]')].map((b) => b.dataset.kind), chips: [...document.querySelectorAll('.cal-ev')].map((c) => c.className), hash: location.hash })`);
   check(restored.title === 'November 2026' && restored.tab === 'kalender' && restored.pressed.join() === 'rugby' && restored.kinds.join() === 'training' && restored.hash === hash
     && restored.chips.length > 0 && restored.chips.every((c) => c.split(' ').includes('cal-ev-training')),
@@ -372,8 +577,8 @@ try {
   await evaluate(`localStorage.setItem(${JSON.stringify(KEPT_KEY)}, '#ansicht=karte&sport=quidditch&q=x&verein=nope&zeit=jahr'), true`);
   await open('', { keep: true });
   const tampered = await choices();
-  check(tampered.hash === '' && tampered.tab === 'tabelle' && tampered.zeit === 'woche' && !tampered.sports.length && requests.filter(isTile).length === 0,
-    'a tampered value gives the default: no view, search, club or unknown id is taken from it, no map tile loads', `tampered: ${JSON.stringify({ tampered, tiles: requests.filter(isTile).length })}`);
+  check(tampered.hash === '' && tampered.tab === 'tabelle' && tampered.zeit === 'woche' && !tampered.sports.length && await tilesAsked() === 0,
+    'a tampered value gives the default: no view, search, club or unknown id is taken from it, no map tile loads', `tampered: ${JSON.stringify({ tampered, tiles: await tilesAsked() })}`);
 
   // --- 4. the DST end: the Tuesday training stays on Tuesday 19:00
   await open('#ansicht=kalender&sport=rugby&art=alle');
@@ -402,6 +607,34 @@ try {
   await settle();
   const dayList = await evaluate(`({ title: document.querySelector('.cal-list-title').textContent, items: [...document.querySelectorAll('.cal-list .card .title')].map((x) => x.textContent) })`);
   check(dayList.title === 'Montag, 26. Oktober 2026' && dayList.items.some((x) => x.startsWith('Herbst: Fußballcamp')), 'a day click lists that day (the camp on its first day)', `day list: ${JSON.stringify(dayList)}`);
+
+  // --- 4b. the calendar keeps the keyboard focus through its rebuilds; its title is one node, a live region
+  const calNow = () => evaluate(`(() => { const a = document.activeElement; const t = document.querySelector('.cal-title'); return { step: a?.dataset?.step ?? null, date: a?.dataset?.date ?? null, cls: a?.className ?? null, text: a?.textContent ?? null, title: t.textContent, kept: t.__gate === 'kept', live: t.getAttribute('aria-live'), hash: location.hash, prevOff: document.querySelector('.cal-nav [data-step="prev"]')?.disabled ?? null }; })()`);
+  const press = async (sel) => { await evaluate(`(() => { const b = document.querySelector(${JSON.stringify(sel)}); b?.focus(); b?.click(); return true; })()`); await settle(); return calNow(); };
+  await evaluate(`document.querySelector('.cal-title').__gate = 'kept', true`);
+  const monthHead = await press('.cal-list [data-month-list]');
+  check(monthHead.cls === 'cal-list-title' && monthHead.text === 'Termine im Oktober', '"Ganzen Oktober zeigen" hands the focus to the heading of the month\'s list', `month list: ${JSON.stringify(monthHead)}`);
+  const stepNext = await press('.cal-nav [data-step="next"]');
+  const stepPrev = await press('.cal-nav [data-step="prev"]');
+  const atEdge = await press('.cal-nav [data-step="prev"]');
+  check(stepNext.step === 'next' && stepNext.title === 'November 2026' && stepPrev.step === 'prev' && stepPrev.title === 'Oktober 2026'
+    && atEdge.title === 'September 2026' && atEdge.prevOff && atEdge.step === 'next' && atEdge.kept && atEdge.live === 'polite',
+    'a month step keeps the focus on its button, at the window\'s edge the other step takes it; the title stays one live node', `month steps: ${JSON.stringify({ stepNext, stepPrev, atEdge })}`);
+  // The arrow keys: beyond the window nothing moves, inside it the next month opens on the day they reached.
+  await evaluate(`document.querySelector('.cal-grid .cal-day').focus(), true`);
+  const firstDay = await evaluate(`document.activeElement.dataset.date ?? null`);
+  await key('ArrowUp', 38);
+  await settle();
+  const beyond = await calNow();
+  await evaluate(`[...document.querySelectorAll('.cal-grid .cal-day')].at(-1).focus(), true`);
+  await key('ArrowDown', 40);
+  await settle();
+  const across = await calNow();
+  check(firstDay === '2026-08-31' && beyond.date === firstDay && beyond.title === 'September 2026' && beyond.hash === atEdge.hash && across.date === '2026-10-18' && across.title === 'Oktober 2026',
+    'an arrow key beyond the data window leaves month and focus alone; within it, it opens the next month on that day', `calendar keys: ${JSON.stringify({ firstDay, beyond, across })}`);
+  await press('.cal-nav [data-step="next"]');
+  const toToday = await press('.cal-nav [data-step="today"]');
+  check(toToday.title === 'Oktober 2026' && toToday.date === TODAY, '"Heute" returns to this month with the focus on today', `Heute: ${JSON.stringify(toToday)}`);
 
   // --- 5. foreign text stays text
   await open('#q=PSV&zeit=alle');
@@ -469,9 +702,38 @@ try {
   await evaluate(`document.querySelector('[data-show-club="bsv-roleber"]').click(), true`);
   await settle();
   check(await evaluate(`location.hash === '#art=alle&ort=alle&verein=bsv-roleber&zeit=alle' && document.getElementById('f-club').value === 'BSV Roleber'`) && await rows() === expectRows({ verein: 'bsv-roleber', art: [], ort: 'alle', zeit: 'alle' }), '"Termine" on a club card filters the table to all its dates', `club jump: ${await evaluate('location.hash')}`);
+  // The footer's „Quellen“ leads to the sources at the end of the directory, from any view; Back returns.
+  await open();
+  await clickAt(`document.getElementById('footer-sources')`);
+  const landed = await evaluate(`(() => { const h = document.getElementById('quellen'); const r = h?.getBoundingClientRect(); return { hash: location.hash, tab: ${tabNow}, focus: document.activeElement?.id, text: h?.textContent, top: r ? Math.round(r.top) : null, height: innerHeight }; })()`);
+  // Back is a traversal: the page hears of it in a later task.
+  await evaluate(`history.back(), true`);
+  await waitFor(`${tabNow} !== 'vereine'`, 'Back to leave the club directory');
+  const returned = await evaluate(`({ hash: location.hash, tab: ${tabNow} })`);
+  check(landed.hash === '#ansicht=vereine' && landed.tab === 'vereine' && landed.focus === 'quellen' && landed.text === 'Quellen und ihr Zustand' && landed.top >= 0 && landed.top < landed.height
+    && returned.hash === '' && returned.tab === 'tabelle',
+    'the footer\'s "Quellen" opens the club directory at its sources, heading focused and in view; Back returns to the table', `footer sources: ${JSON.stringify({ landed, returned })}`);
+
+  // --- 7a. the tabs: the arrow keys move the focus, a view opens on Enter (or Space, or a click)
+  await open();
+  await evaluate(`document.getElementById('tab-tabelle').focus(), true`);
+  for (let i = 0; i < 3; i++) await key('ArrowRight', 39);
+  await settle();
+  const tabsNow = () => evaluate(`({ focus: document.activeElement?.id, view: ${tabNow}, hash: location.hash, order: [...document.querySelectorAll('[role=tab]')].filter((t) => t.tabIndex === 0).map((t) => t.id).join() })`);
+  const walked = await tabsNow();
+  check(walked.focus === 'tab-vereine' && walked.view === 'tabelle' && walked.hash === '' && walked.order === 'tab-vereine' && await tilesAsked() === 0,
+    'the arrow keys walk the tabs without opening one: past the Karte, no tile is requested', `tabs after three arrows: ${JSON.stringify({ walked, tiles: await tilesAsked() })}`);
+  await key('ArrowRight', 39);
+  const wrapped = await tabsNow();
+  await key('End', 35);
+  await key('Enter', 13, '\r');
+  await settle();
+  const entered = await tabsNow();
+  check(wrapped.focus === 'tab-tabelle' && wrapped.view === 'tabelle' && entered.focus === 'tab-vereine' && entered.view === 'vereine' && entered.hash === '#ansicht=vereine' && entered.order === 'tab-vereine',
+    'the arrows wrap around; Enter opens the focused tab', `tabs: ${JSON.stringify({ wrapped, entered })}`);
 
   // --- 7b. the map: venues with their dates, tiles only once it is open
-  check(requests.filter(isTile).length === 0, 'no map tile is requested before the Karte tab opens', `tiles before the map: ${requests.filter(isTile).length}`);
+  check(await tilesAsked() === 0, 'no map tile is requested before the Karte tab opens', `tiles before the map: ${await tilesAsked()}`);
   // A place in the table that is a club venue opens the Karte there.
   await open();
   await evaluate(`document.querySelector('#table tbody .col-ort [data-place="rc-bonn-rhein-sieg/0"]').click(), true`);
@@ -480,7 +742,7 @@ try {
   check(atPlace.hash === '#ansicht=karte' && atPlace.tab === 'karte' && atPlace.pressed === 'true' && atPlace.focused === 'rc-bonn-rhein-sieg/0' && atPlace.title === 'Rugbyplatz Rheinaue',
     'a place opens the Karte at its venue, the marker pressed and focused', `place → map: ${JSON.stringify(atPlace)}`);
   await open('#ansicht=karte');
-  await waitFor(`document.querySelectorAll('#map .map-tile').length > 0 && [...document.querySelectorAll('#map .map-tile')].every((i) => i.complete)`, 6000);
+  await waitFor(`document.querySelectorAll('#map .map-tile').length > 0 && [...document.querySelectorAll('#map .map-tile')].every((i) => i.complete)`, 'the map\'s tiles to load', 6000);
   const every = { ...defaultState() };
   const { places } = mapPlaces(applyFilters(events, every, ctx), clubs, every);
   const mapInfo = await evaluate(`({
@@ -501,6 +763,7 @@ try {
     `${mapInfo.tiles.length} tiles from tile.openstreetmap.org (answered locally)`, `tiles: ${JSON.stringify(mapInfo.tiles.slice(0, 4))}`);
   // A marker opens its venue: name, club, the next dates.
   const roleber = places.find((p) => p.id === 'bsv-roleber/0');
+  const quiet = await evaluate(`(() => { const t = document.querySelector('#map .map-panel-title'); const s = document.querySelector('#map .map-panel [role=status]'); if (s) s.__gate = 'kept'; return { hidden: t ? t.closest('[hidden]') !== null : null, text: t?.textContent ?? null, status: s ? { text: s.textContent, shown: s.closest('[hidden]') === null } : null, hint: document.querySelector('#map .map-hint')?.textContent ?? null }; })()`);
   await evaluate(`document.querySelector('#map [data-marker="bsv-roleber/0"]').click(), true`);
   await settle();
   const panel = await evaluate(`({ title: document.querySelector('.map-panel-title')?.textContent, club: document.querySelector('.map-panel-where [data-club]')?.textContent, dates: [...document.querySelectorAll('.map-dates .card .title')].map((x) => x.textContent), pressed: document.querySelector('#map [data-marker="bsv-roleber/0"]').getAttribute('aria-pressed') })`);
@@ -511,6 +774,10 @@ try {
   await settle();
   const kept = await evaluate(`({ focus: document.activeElement?.dataset?.place, title: document.querySelector('.map-panel-title')?.textContent })`);
   check(kept.focus === 'rc-bonn-rhein-sieg/0' && kept.title === 'Rugbyplatz Rheinaue', 'choosing a place in the list keeps the focus on it', `focus after pick: ${JSON.stringify(kept)}`);
+  // Only the venue's name is announced, by a status line that was there (empty, never hidden) before any venue was chosen; the panel and its title are not live.
+  const live = await evaluate(`(() => { const s = document.querySelector('#map .map-panel [role=status]'); return { kept: s?.__gate === 'kept', text: s?.textContent ?? null, shown: s ? s.closest('[hidden]') === null : null, around: document.querySelectorAll('#map .map-panel[aria-live], #map .map-panel [aria-live]').length }; })()`);
+  check(quiet.hidden && quiet.text === '' && quiet.hint && quiet.status?.text === '' && quiet.status.shown && live.kept && live.text === 'Rugbyplatz Rheinaue' && live.shown && live.around === 0,
+    'the venue name is the map panel\'s only live text, in a status line that stays one node and is never hidden', `map live region: ${JSON.stringify({ quiet, live })}`);
   await evaluate(`document.querySelector('#map [data-marker="bsv-roleber/0"]').click(), true`);
   await settle();
   // Zoom and drag move the map.
@@ -520,7 +787,8 @@ try {
   await settle();
   const z1 = await zOf();
   const markerAt = () => evaluate(`document.querySelector('#map [data-marker="bsv-roleber/0"]').getBoundingClientRect().x`);
-  const box = await evaluate(`(() => { const m = document.querySelector('#map .map'); m.scrollIntoView({ block: 'center' }); const r = m.getBoundingClientRect(); return { x: r.x + 60, y: r.y + 80 }; })()`);
+  await rest(`document.querySelector('#map .map')`, { centre: true });
+  const box = await evaluate(`(() => { const r = document.querySelector('#map .map').getBoundingClientRect(); return { x: r.x + 60, y: r.y + 80 }; })()`);
   const x0 = await markerAt();
   await t.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: box.x, y: box.y, button: 'left', clickCount: 1 });
   for (let i = 1; i <= 5; i++) await t.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: box.x + i * 20, y: box.y, button: 'left', buttons: 1 });
@@ -565,19 +833,56 @@ try {
   await open('#ansicht=karte&sport=rugby&ort=auswaerts');
   const rugbyAway = await evaluate(`[...document.querySelectorAll('#map .map-marker')].map((b) => [b.dataset.marker, b.textContent])`);
   check(JSON.stringify(rugbyAway) === JSON.stringify([['rc-bonn-rhein-sieg/0', '']]), 'the filters narrow the map (rugby, away: the venue without dates)', `rugby away: ${JSON.stringify(rugbyAway)}`);
+  // A map the filters leave without any date offers the hidden ones like the table does; they open in the table.
+  await open('#ansicht=karte&verein=bonn-gamecocks');
+  const gcMap = await evaluate(`({ markers: document.querySelectorAll('#map .map-marker').length, hidden: document.querySelector('#map .map-panel .empty-hidden')?.textContent ?? null, actions: [...document.querySelectorAll('#map .map-panel .empty-actions button')].map((b) => b.textContent) })`);
+  await evaluate(`(() => { const b = document.querySelector('#map [data-unfiltered]'); b?.focus(); b?.click(); return true; })()`);
+  await settle();
+  const gcTable = await evaluate(`({ hash: location.hash, tab: ${tabNow}, focus: document.activeElement?.id })`);
+  check(gcMap.markers === 2 && gcMap.hidden === '1 Termin ist durch Filter ausgeblendet.' && gcMap.actions.join('|') === '1 Termin von Bonn Gamecocks zeigen|Filter zurücksetzen'
+    && gcTable.hash === '#art=alle&ort=alle&verein=bonn-gamecocks&zeit=alle' && gcTable.tab === 'tabelle' && gcTable.focus === 'tab-tabelle' && await rows() === gcAll,
+    'a map the filters empty says how many dates they hide; its button opens them in the table, focus on the tab', `empty map: ${JSON.stringify({ gcMap, gcTable })}`);
 
   // --- 8. phone width: cards and agenda
   await t.send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 2, mobile: true });
   await open();
   const phone = await evaluate(`({ table: getComputedStyle(document.querySelector('.table-wrap')).display, cards: document.querySelectorAll('.cards .card').length, overflow: document.documentElement.scrollWidth > innerWidth + 1 })`);
   check(phone.table === 'none' && phone.cards === expectRows({}) && !phone.overflow, `390 px: ${phone.cards} cards instead of the table, no horizontal overflow`, `phone table: ${JSON.stringify(phone)}`);
+  // "Abonnieren" opens a panel that hangs off its button on a wide screen; here it spans the row instead of leaving the screen.
+  await clickAt(`document.querySelector('#subscribe > summary')`);
+  const subPanel = await evaluate(`(() => { const d = document.getElementById('subscribe'); const r = d.querySelector('.subscribe-panel').getBoundingClientRect();
+    return { open: d.open, left: Math.round(r.left), right: Math.round(r.right), width: Math.round(r.width), screen: innerWidth, page: document.documentElement.scrollWidth }; })()`);
+  check(subPanel.open && subPanel.width > 0 && subPanel.left >= 0 && subPanel.right <= subPanel.screen && subPanel.page <= subPanel.screen,
+    `390 px: the subscribe panel opens within the screen (${subPanel.left}–${subPanel.right} of ${subPanel.screen} px)`, `phone subscribe panel: ${JSON.stringify(subPanel)}`);
   await open('#ansicht=kalender');
   const agenda = await evaluate(`({ chips: getComputedStyle(document.querySelector('.cal-evs')).display, dots: getComputedStyle(document.querySelector('.cal-dots')).display, agenda: document.querySelectorAll('.agenda .card').length, overflow: document.documentElement.scrollWidth > innerWidth + 1 })`);
   check(agenda.chips === 'none' && agenda.dots === 'flex' && agenda.agenda > 0 && !agenda.overflow, `390 px: the grid shows dots, the agenda lists ${agenda.agenda} dates`, `phone calendar: ${JSON.stringify(agenda)}`);
   await open('#ansicht=karte');
-  await waitFor(`document.querySelectorAll('#map .map-tile').length > 0`, 6000);
+  await waitFor(`document.querySelectorAll('#map .map-tile').length > 0`, 'the phone map to draw its tiles', 6000);
   const phoneMap = await evaluate(`({ w: document.querySelector('#map .map').getBoundingClientRect().width, markers: document.querySelectorAll('#map .map-marker').length, overflow: document.documentElement.scrollWidth > innerWidth + 1 })`);
   check(phoneMap.w > 300 && phoneMap.markers > 0 && !phoneMap.overflow, `390 px: the map spans ${Math.round(phoneMap.w)} px, no horizontal overflow`, `phone map: ${JSON.stringify(phoneMap)}`);
+  // --- 8b. between phone and desktop: cards below 1000 px, the table from there on — and its narrowest form still has room for the titles
+  // Every date, so each column holds its longest text. A desktop window has a scrollbar: the page must fit beside it (clientWidth), not just the window.
+  const band = async (width) => {
+    await t.send('Emulation.setDeviceMetricsOverride', { width, height: 900, deviceScaleFactor: 1, mobile: false });
+    await open('#art=alle&ort=alle&zeit=alle');
+    return evaluate(`(() => {
+      const wrap = document.querySelector('#table .table-wrap'), table = wrap.querySelector('table'), cards = document.querySelector('#table .cards');
+      const wide = (n) => Math.round(n.getBoundingClientRect().width * 10) / 10;
+      return { screen: innerWidth, fits: document.documentElement.scrollWidth <= document.documentElement.clientWidth,
+        table: getComputedStyle(wrap).display !== 'none', cards: getComputedStyle(cards).display !== 'none', rows: table.querySelectorAll('tbody tr').length, items: cards.querySelectorAll('.card').length,
+        wrap: wide(wrap), tableWidth: wide(table), titel: wide(table.querySelector('thead .col-titel')), head: table.querySelector('thead .col-titel').textContent };
+    })()`);
+  };
+  const everyDate = expectRows(ALL);
+  const b820 = await band(820);
+  check(b820.screen === 820 && !b820.table && b820.cards && b820.items === everyDate && b820.fits, `820 px: ${b820.items} cards, no table, no horizontal overflow`, `820 px (wanted: cards, no table, no wider than the page): ${JSON.stringify(b820)}`);
+  const TITLE_MIN = 200;
+  for (const width of [1000, 1100]) {
+    const b = await band(width);
+    check(b.screen === width && b.table && !b.cards && b.rows === everyDate && b.fits && b.tableWidth <= b.wrap + 0.5 && b.head.startsWith('Termin') && b.titel >= TITLE_MIN,
+      `${width} px: the table (${b.rows} rows) fits the page, "Termin" is ${b.titel} px wide`, `${width} px (wanted: the table, no wider than the page, "Termin" at least ${TITLE_MIN} px): ${JSON.stringify(b)}`);
+  }
   await t.send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false });
 
   // --- 9. stale data: three days later
@@ -595,6 +900,64 @@ try {
   await open();
   check(await evaluate(`!document.getElementById('stale').hidden && document.getElementById('stale').textContent.includes('keine Quelle')`), 'a run in which no source answered raises the banner too', `no-source banner: ${await evaluate(`document.getElementById('stale').outerHTML`)}`);
   await writeFile(metaPath, meta);
+
+  // --- 11. more dates than one page, and two venues on one spot (both written into the scratch copy only)
+  const eventsPath = join(dir, 'data', 'events.json');
+  const clubsPath = join(dir, 'data', 'clubs.json');
+  const eventsText = await readFile(eventsPath, 'utf8');
+  const clubsText = await readFile(clubsPath, 'utf8');
+  const two = (n) => String(n).padStart(2, '0');
+  const template = events.find((e) => e.title === game);
+  // Ten a day through November, sorted in among the snapshot's own dates.
+  const extra = Array.from({ length: PAGE + 30 }, (_, i) => {
+    const at = `2026-11-${two(2 + Math.floor(i / 10))}T${two(8 + (i % 10))}`;
+    return { ...template, id: `gate-${i}`, title: `Gate-Termin ${i + 1}`, start: `${at}:00:00+01:00`, end: `${at}:45:00+01:00` };
+  });
+  const snapshot = JSON.parse(eventsText);
+  const merged = [...snapshot.events, ...extra].sort((a, b) => (a.start < b.start ? -1 : a.start > b.start ? 1 : 0));
+  await writeFile(eventsPath, JSON.stringify({ ...snapshot, events: merged }));
+  const listedAll = applyFilters(merged, { ...defaultState(), art: [], ort: 'alle', zeit: 'alle' }, ctx);
+  const total = listedAll.length;
+  // "Weitere … anzeigen" leaves with the click: the dates it brought are appended where it stood, the first of them focused, nothing above rebuilt.
+  const moreNow = (list) => evaluate(`(() => { const items = [...document.querySelectorAll(${JSON.stringify(list)})]; const a = document.activeElement; const r = a.getBoundingClientRect(); return { items: items.length, at: items.indexOf(a.closest(${JSON.stringify(list)})), toggle: a.dataset?.detail ?? null, inView: r.top >= 0 && r.bottom <= innerHeight, scrollY: Math.round(scrollY), kept: items[0]?.__gate === 'kept', more: document.querySelector('#table [data-more]')?.textContent ?? null }; })()`);
+  const mark = (list) => evaluate(`document.querySelector(${JSON.stringify(list)}).__gate = 'kept', true`);
+  await open('#art=alle&ort=alle&zeit=alle');
+  const paged = await evaluate(`({ rows: document.querySelectorAll('#table tbody tr').length, more: document.querySelector('#table [data-more]')?.textContent ?? null, note: document.querySelector('#table .more-note')?.textContent ?? null, toggle: Boolean(document.querySelector('#sport-chips [data-more]')) })`);
+  await mark('#table tbody tr');
+  const y0 = await clickAt(`document.querySelector('#table [data-more]')`);
+  // Where the page ends up, not where it passes through: what the click appended is laid out over the next frames.
+  await rest(`document.activeElement`);
+  const more = await moreNow('#table tbody tr');
+  check(paged.rows === PAGE && paged.more === `Weitere ${total - PAGE} anzeigen` && paged.note === `${PAGE} von ${total} Terminen angezeigt` && paged.toggle
+    && more.items === total && more.at === PAGE && more.toggle === listedAll[PAGE].id && more.inView && more.kept && y0 > 900 && Math.abs(more.scrollY - y0) <= 2 && more.more === null,
+    `"Weitere ${total - PAGE} anzeigen" appends the rest in place: no jump (scrollY ${more.scrollY}), the rows above kept, the first new row focused`, `more: ${JSON.stringify({ paged, y0, more, total })}`);
+  await t.send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 2, mobile: true });
+  await open('#art=alle&ort=alle&zeit=alle');
+  await mark('#table .card');
+  const y1 = await clickAt(`document.querySelector('#table [data-more]')`);
+  await rest(`document.activeElement`);
+  const moreCards = await moreNow('#table .card');
+  check(moreCards.items === total && moreCards.at === PAGE && moreCards.toggle === listedAll[PAGE].id && moreCards.inView && moreCards.kept && y1 > 900 && Math.abs(moreCards.scrollY - y1) <= 2,
+    '390 px: the same among the cards, which keep their height: the first new card focused where the button stood', `more cards: ${JSON.stringify({ y1, moreCards, total })}`);
+  await t.send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false });
+  await writeFile(eventsPath, eventsText);
+  // Two clubs on one ground: their markers stand side by side, in list order, each within reach.
+  const shared = JSON.parse(clubsText);
+  const ground = shared.clubs.find((c) => c.id === 'rc-bonn-rhein-sieg').venues[0];
+  Object.assign(shared.clubs.find((c) => c.id === 'bsv-roleber').venues[0], { lat: ground.lat, lon: ground.lon });
+  await writeFile(clubsPath, JSON.stringify(shared));
+  await open('#ansicht=karte');
+  // The map places its markers once it knows its size (a ResizeObserver): with the first frame at the latest.
+  await settle();
+  const fan = await evaluate(`(() => {
+    document.querySelector('#map .map').scrollIntoView({ block: 'center' });
+    const at = (id) => { const n = document.querySelector('#map [data-marker="' + id + '"]'); const r = n.getBoundingClientRect(); return { n, x: r.x + r.width / 2, y: r.y + r.height / 2 }; };
+    const a = at('bsv-roleber/0'), b = at('rc-bonn-rhein-sieg/0'), alone = at('bonn-gamecocks/0');
+    const lone = document.querySelector('#map .map').getBoundingClientRect();
+    return { dx: Math.round(b.x - a.x), dy: Math.round(b.y - a.y), left: document.elementFromPoint(a.x - 6, a.y) === a.n, right: document.elementFromPoint(b.x + 6, b.y) === b.n, markers: document.querySelectorAll('#map .map-marker').length, inBox: alone.x > lone.left && alone.x < lone.right };
+  })()`);
+  check(fan.dx === 16 && fan.dy === 0 && fan.left && fan.right && fan.markers === 4 && fan.inBox, 'two venues on one spot fan out: 16 px apart in list order, each one clickable', `fan-out: ${JSON.stringify(fan)}`);
+  await writeFile(clubsPath, clubsText);
 
   // --- hygiene
   const off = requests.filter((u) => !u.startsWith(BASE) && !u.startsWith('data:') && !u.startsWith('blob:') && !(isTile(u) && served.has(u)));

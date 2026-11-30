@@ -3,7 +3,6 @@
   "aliases": [
     "SSF Bonn",
     "Schwimm- und Sportfreunde Bonn",
-    "SSF Dragons Bonn",
     "SSF Dragons Bonn"
   ],
   "district": "Bonn",
@@ -33,6 +32,7 @@
         "tischtennis"
       ],
       "type": "ical",
+      "uid": "start-title",
       "url": "https://www.mytischtennis.de/community/exportICSCalendar?teamIds=3105722,3105272"
     },
     {
@@ -84,7 +84,8 @@
     "leichtathletik",
     "floorball",
     "tischtennis",
-    "volleyball"
+    "volleyball",
+    "kampfsport"
   ],
   "venues": [
     {

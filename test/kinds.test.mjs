@@ -99,6 +99,13 @@ const TITLES = [
   ['Wir feiern mit einem Brettspiel', 'veranstaltung'],
   ['Jubiläumsfeier mit Jubiläumsspiel', 'veranstaltung'],
   ['Wir feiern mit Spiel und Spaß', 'veranstaltung'],
+  // live 2026-11-30 (BTHV): a card game is no match either; skating is a sport
+  ['Doppelkopf Turnier', 'veranstaltung'],
+  ['Skatturnier im Clubhaus', 'veranstaltung'],
+  ['Preisskat', 'veranstaltung'],
+  ['Muskat-Cup der Herren', 'spiel'],
+  ['Skaterhockey-Turnier', 'spiel'],
+  ['Inline-Skating Cup', 'spiel'],
 ];
 
 test('eventKind: real titles', () => {
@@ -200,4 +207,18 @@ test('refresh: a previous event is classified again under today\'s rules, title 
   assert.equal(at({ title: 'Training entfällt nicht', status: 'cancelled' }).status, 'cancelled', 'a cancellation is never lifted (the feed may have set it)');
   assert.equal(at({ title: 'Training entfällt nicht' }).status, 'confirmed', 'a negated cancel word cancels nothing');
   assert.equal(at({ title: 'Training', status: 'cancelled' }).status, 'cancelled', 'a cancelled status from the feed stays');
+  assert.equal(at({ title: 'Cancelled! Men\'s Training' }).status, 'cancelled');
+  assert.equal(at({ title: 'Home vs. Essen (postponed from 12 Oct)', kind: 'spiel', home: true }).status, 'confirmed');
+});
+
+test('refresh: a title an earlier build kept with its feed furniture comes out as a fresh run writes it', () => {
+  const ctx = buildContext({ sports: [{ id: 'fussball', label: 'Fußball' }], clubs: [] });
+  const owner = { id: 'c', name: 'Bonner SC', sports: ['fussball'] };
+  for (const title of ['⚽️ Bonner SC - SV Rödinghausen', 'Bonner SC-Telekom Baskets Bonn 5, 107B611 (SpNr. 3)', '⚽️ Training fällt aus', 'Heimspiel']) {
+    const fresh = normalizeEvent({ uid: 'u', title, startMs: Date.parse('2026-10-20T17:00:00Z') },
+      { owner, kind: 'club', source: { id: 's', kind: 'spiel' }, ctx, window: { from: '2026-10-01', to: '2026-11-01' } });
+    const clubs = new Map([['c', owner]]);
+    assert.deepEqual(refreshEvent({ ...fresh, title }, clubs), fresh, title);
+    assert.equal(refreshEvent(fresh, clubs), fresh, `${title}: a tidy title is left alone`);
+  }
 });

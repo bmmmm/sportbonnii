@@ -5,8 +5,9 @@
 // Window: the 1st of the previous month up to the 1st of the month 13 months
 // ahead (Berlin), so it moves monthly and two runs in one month agree.
 // Previous state: site/data/ when present, else $PREVIOUS_STATE_URL (the live
-// site); anything that fails the shape check is ignored. Events published
-// before the `kind` or `home` field get them first (upgradeLegacyEvent).
+// site, read up to three times; a 404 there is the first deploy); anything
+// that fails the shape check is ignored. Events published before the `kind`
+// or `home` field get them first (upgradeLegacyEvent).
 //
 // Only sources with news are re-read in full. A single-request adapter
 // (CONDITIONAL: ical, gancio, jsonld, dav, amphicms) whose last ok answer carried an ETag or
@@ -19,15 +20,15 @@
 // in status.json) compares the published events with their previous version
 // and therefore works for servers without validators too.
 //
-// Prints a Markdown summary (the CI job summary) on stdout, warnings on
-// stderr. Exits non-zero only for an invalid registry or a write error.
+// Prints a Markdown summary (the CI job summary, with the previous state it
+// started from) on stdout, warnings on stderr. Exits non-zero only for an invalid registry or a write error.
 import { mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { loadRegistry, REGISTRY_DIR } from './registry.mjs';
 import { loadAdapter } from './adapters/index.mjs';
 import { createNet, NetError } from './net.mjs';
-import { buildContext, normalizeEvent, eventKind, homeGame, titleCancels, excludedEvent, sourceTiming } from './model.mjs';
+import { buildContext, normalizeEvent, eventKind, homeGame, titleCancels, tidyTitle, excludedEvent, sourceTiming } from './model.mjs';
 import { sourceWarnings } from './health.mjs';
 import { mergeRun } from './merge.mjs';
 import { formatEventsJson, formatJson, checkEvent, EVENT_KEYS, eventKeys, STATES } from './contract.mjs';
@@ -37,6 +38,9 @@ import { serializeFeed } from '../site/ics.js';
 export const DEFAULT_OUT = fileURLToPath(new URL('../site/data/', import.meta.url));
 export const MAX_PARALLEL = 4;
 export const WARN_ABOVE = 5000;
+// Reading the last good state back from the live site: one bad answer must not cost every failing source its dates.
+export const PREVIOUS_ATTEMPTS = 3;
+const PREVIOUS_PAUSE_MS = 3_000;
 
 /** The data window for the Berlin day `today`. */
 export function windowFor(today) {
@@ -67,7 +71,8 @@ const KEEP = 'keep';
 const KIND_RANK = { spiel: 1, veranstaltung: 2, training: 3 };
 
 /**
- * A previous event under today's rules: kind, home and a title's cancellation
+ * A previous event under today's rules: the title is tidied (model.mjs
+ * tidyTitle), kind, home and a title's cancellation
  * are derived again, so a rule change reaches the events a failing source
  * keeps (and the comparison behind `changed` sees the same rules on both
  * sides). Only the title is left of the raw event, and tags only ever raise
@@ -79,12 +84,13 @@ const KIND_RANK = { spiel: 1, veranstaltung: 2, training: 3 };
  * from the title's, so a rule that narrows cancel words waits for the source.
  */
 export function refreshEvent(e, clubsById = new Map()) {
-  const byTitle = eventKind(e.title, [], { kind: KEEP });
+  const title = tidyTitle(e.title);
+  const byTitle = eventKind(title, [], { kind: KEEP });
   const kind = byTitle === KEEP || KIND_RANK[e.kind] > KIND_RANK[byTitle] ? e.kind : byTitle;
-  const home = homeGame(e.title, e.location, clubsById.get(e.club) ?? null, kind);
-  const status = e.status === 'cancelled' || titleCancels(e.title) ? 'cancelled' : 'confirmed';
-  if (kind === e.kind && home === e.home && status === e.status) return e;
-  return { ...e, kind, home, status };
+  const home = homeGame(title, e.location, clubsById.get(e.club) ?? null, kind);
+  const status = e.status === 'cancelled' || titleCancels(title) ? 'cancelled' : 'confirmed';
+  if (title === e.title && kind === e.kind && home === e.home && status === e.status) return e;
+  return { ...e, title, kind, home, status };
 }
 
 /**
@@ -105,33 +111,60 @@ export function acceptPrevious(eventsDoc, statusDoc, metaDoc = null, clubsById =
   return { events, status: statusDoc, window, build };
 }
 
-async function readPrevious({ outDir, previousStateUrl, fetchImpl, log, clubsById }) {
+/**
+ * { previous, failure }: the previous state (with `from`), or null — and then
+ * `failure` says why when one was expected: { what, error? }. A local state
+ * comes first. The remote one is read up to PREVIOUS_ATTEMPTS times; a 404 for
+ * events.json or status.json is the first deploy and no failure, a wrong shape
+ * is final at once.
+ */
+async function readPrevious({ outDir, previousStateUrl, fetchImpl, log, clubsById, sleep }) {
   const parse = async (name) => JSON.parse(await readFile(join(outDir, name), 'utf8'));
+  let failure = null;
   try {
     const ev = await parse('events.json');
     const st = await parse('status.json');
     const meta = await parse('meta.json').catch(() => null);
     const ok = acceptPrevious(ev, st, meta, clubsById);
-    if (ok) return { ...ok, from: 'local' };
+    if (ok) return { previous: { ...ok, from: 'local' }, failure: null };
     log(`previous state in ${outDir} failed the shape check — ignored`);
+    failure = { what: 'the local one failed the shape check' };
   } catch {
     // no local state
   }
-  if (!previousStateUrl) return null;
-  try {
-    const base = previousStateUrl.endsWith('/') ? previousStateUrl : `${previousStateUrl}/`;
-    const get = async (name) => {
-      const r = await fetchImpl(new URL(name, base), { signal: AbortSignal.timeout(20_000) });
-      if (!r.ok) throw new Error(`HTTP ${r.status} for ${name}`);
-      return r.json();
-    };
-    const ok = acceptPrevious(await get('events.json'), await get('status.json'), await get('meta.json').catch(() => null), clubsById);
-    if (ok) return { ...ok, from: base };
-    log(`previous state at ${base} failed the shape check — ignored`);
-  } catch (e) {
-    log(`previous state not available (${e.message})`);
+  if (!previousStateUrl) return { previous: null, failure };
+  const base = previousStateUrl.endsWith('/') ? previousStateUrl : `${previousStateUrl}/`;
+  const get = async (name) => {
+    const r = await fetchImpl(new URL(name, base), { signal: AbortSignal.timeout(20_000) });
+    if (!r.ok) throw Object.assign(new Error(`HTTP ${r.status} for ${name}`), { status: r.status });
+    return r.json();
+  };
+  let last;
+  for (let attempt = 1; attempt <= PREVIOUS_ATTEMPTS; attempt++) {
+    if (attempt > 1) await sleep(PREVIOUS_PAUSE_MS);
+    try {
+      const ok = acceptPrevious(await get('events.json'), await get('status.json'), await get('meta.json').catch(() => null), clubsById);
+      if (ok) return { previous: { ...ok, from: base }, failure: null };
+      log(`previous state at ${base} failed the shape check — ignored`);
+      return { previous: null, failure: { what: 'the published one failed the shape check' } };
+    } catch (e) {
+      if (e.status === 404) return { previous: null, failure };
+      last = e;
+      log(`previous state: attempt ${attempt} of ${PREVIOUS_ATTEMPTS} failed (${e.message})`);
+    }
   }
-  return null;
+  return { previous: null, failure: { what: `not available after ${PREVIOUS_ATTEMPTS} attempts`, error: last.message } };
+}
+
+/**
+ * What the run started from, for the log and the CI job summary: a state that
+ * was expected and could not be read must not look like a first run. `quote`
+ * wraps the foreign error text.
+ */
+function previousLine(previous, failure, quote = (text) => text) {
+  if (previous) return `previous state: ${previous.events.length} events from ${previous.from}`;
+  if (!failure) return 'previous state: none (first run)';
+  return `previous state: ${failure.what}${failure.error ? ` (${quote(failure.error)})` : ''} — treated as a first run`;
 }
 
 /** Thrown by a source's first request when the server answered 304 to our validators. */
@@ -206,13 +239,16 @@ export async function run(opts = {}) {
   const ctx = buildContext(registry);
   const clubsById = new Map(registry.clubs.map((c) => [c.id, c]));
   const sourcesByKey = new Map([...registry.clubs, ...registry.platforms].flatMap((o) => o.sources.map((s) => [`${o.id}/${s.id}`, s])));
-  const previous = await readPrevious({ outDir, previousStateUrl, fetchImpl, log, clubsById });
-  log(previous ? `previous state: ${previous.events.length} events from ${previous.from}` : 'previous state: none (first run)');
+  const sleep = opts.sleep ?? ((ms) => new Promise((r) => setTimeout(r, ms)));
+  const { previous, failure } = await readPrevious({ outDir, previousStateUrl, fetchImpl, log, clubsById, sleep });
+  log(previousLine(previous, failure));
+  const started = previousLine(previous, failure, codeQuote);
   // Another build may have other rules: the previous events are classified again (the same build's are as it left them).
   if (previous && !(build && previous.build === build)) previous.events = previous.events
-    // Retained events have no tags: only title exclusions can safely be replayed.
+    .map((e) => refreshEvent(e, clubsById))
+    // Retained events have no tags: only title exclusions can safely be replayed (on the tidied title, as a fresh run does).
     .filter((e) => !excludedEvent(e.title, [], { exclude: sourcesByKey.get(e.source)?.exclude }))
-    .map((e) => sourceTiming(refreshEvent(e, clubsById), sourcesByKey.get(e.source)));
+    .map((e) => sourceTiming(e, sourcesByKey.get(e.source)));
   // Validators may be reused only against a state the very same build produced for the same window.
   const reusable = Boolean(build && previous && previous.build === build && previous.window
     && previous.window.from === window.from && previous.window.to === window.to);
@@ -279,7 +315,7 @@ export async function run(opts = {}) {
   const health = sourceWarnings({ registry, events: merged.events, status: merged.status, today });
   warnings.push(...health.map((w) => `${w.source}: ${w.message}`));
   await writeOutputs({ outDir, registry, window, events: merged.events, status: merged.status, now, build, health });
-  const summary = summarize({ results, merged, previous, order }) + (health.length ? '\n\n### Kalender prüfen\n\n' + health.map((w) => `- ${w.source}: ${w.message}`).join('\n') : '');
+  const summary = summarize({ results, merged, previous, order, started }) + (health.length ? '\n\n### Kalender prüfen\n\n' + health.map((w) => `- ${w.source}: ${w.message}`).join('\n') : '');
   for (const w of warnings) log(`warning: ${w}`);
   return { events: merged.events, status: merged.status, summary, warnings, window };
 }
@@ -345,7 +381,10 @@ async function writeOutputs({ outDir, registry, window, events, status, now, bui
   }
 }
 
-function summarize({ results, merged, previous, order }) {
+// Foreign text goes into the CI job summary: code-quote it so it cannot become markup.
+const codeQuote = (text) => `\`${String(text).replace(/[\`|\r\n]/g, ' ').slice(0, 200)}\``;
+
+function summarize({ results, merged, previous, order, started }) {
   let unchanged = 0;
   const rows = [...order.keys()].map((key) => {
     const s = merged.status[key];
@@ -356,15 +395,16 @@ function summarize({ results, merged, previous, order }) {
     const n = merged.news[key];
     const news = !n ? '' : n.unchanged ? 'unchanged (304)' : n.added || n.modified ? `${n.added} new, ${n.modified} modified` : 'unchanged';
     if (n && !n.added && !n.modified) unchanged++;
-    // Foreign error text goes into the CI job summary: code-quote it so it cannot become markup.
-    const note = String(s.error ?? results.get(key)?.error ?? '').replace(/[`|\r\n]/g, ' ').slice(0, 200);
-    return `| ${key} | ${s.state} | ${s.count} | ${previous ? sign : 'new'} | ${news} | ${note ? `\`${note}\`` : ''} |`;
+    const note = String(s.error ?? results.get(key)?.error ?? '');
+    return `| ${key} | ${s.state} | ${s.count} | ${previous ? sign : 'new'} | ${news} | ${note ? codeQuote(note) : ''} |`;
   });
   const total = merged.events.length;
   const before = previous?.events.length ?? 0;
   const fetched = Object.values(merged.status).filter((s) => s.state !== 'disabled').length;
   return [
     `## sportbonnii fetch — ${total} events${previous ? ` (${total - before >= 0 ? '+' : '−'}${Math.abs(total - before)})` : ''}`,
+    '',
+    started,
     '',
     '| source | state | events | change | news | note |',
     '| --- | --- | --- | --- | --- | --- |',

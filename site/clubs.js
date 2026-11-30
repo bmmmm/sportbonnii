@@ -193,7 +193,8 @@ export function renderClubs(container, opts) {
   suggest.append(el('span', null, 'Euer Verein fehlt oder veröffentlicht einen Kalender, den wir noch nicht kennen? '), a);
   more.append(suggest);
   const srcHead = el('h3', 'sources-title', 'Quellen und ihr Zustand');
-  srcHead.id = 'quellen';
+  srcHead.id = 'quellen'; // where the footer's „Quellen“ lands (app.js)
+  srcHead.tabIndex = -1;
   more.append(srcHead, el('p', 'muted sources-note', 'Jede Quelle wird viermal täglich abgerufen. Fällt eine aus, bleiben ihre letzten Termine bis zu sieben Tage stehen.'));
   const wrap = el('div', 'sources-wrap');
   wrap.append(sourcesTable([...clubs, ...platforms], status, ctx, warnings));

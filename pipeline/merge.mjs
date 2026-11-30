@@ -2,7 +2,9 @@
 // events.json / status.json. Pure; run.mjs does the I/O.
 //
 // Per source:
-//   ok        → its events replace the previous ones (a drop from ≥ 5 to 0 counts as error)
+//   ok        → its events replace the previous ones (a drop to 0 from ≥ 5 that are
+//               still in the window counts as error; copies that lost a dedup
+//               contest count, as long as a published date is there to keep)
 //   unchanged → the server answered 304 to our validators: ok, the previous
 //               events, `changed` and validators stay as they were
 //   partial   → merged with the previous ones, the new version of an id wins
@@ -51,6 +53,21 @@ export function newsOf(events, previousEvents, until = null) {
   }
   return { added, modified };
 }
+
+/**
+ * How many of a source's dates came back as they were but for their id: new
+ * ids whose start and title are those of a previous date that is gone. A
+ * feed that hands out new UIDs with every request looks like this on every run.
+ */
+export function reissued(events, previousEvents) {
+  const now = new Set(events.map((e) => e.id));
+  const had = new Set(previousEvents.map((e) => e.id));
+  const key = (e) => `${e.start}\0${e.title}`;
+  const gone = new Set(previousEvents.filter((e) => !now.has(e.id)).map(key));
+  return events.filter((e) => !had.has(e.id) && gone.has(key(e))).length;
+}
+/** From this many re-issued dates on a source gets a warning. */
+export const REISSUED_FROM = 3;
 
 const STOP_WORDS = new Set([
   'der', 'die', 'das', 'den', 'dem', 'des', 'und', 'oder', 'mit', 'von', 'vom', 'zum', 'zur', 'fur', 'auf',
@@ -167,7 +184,11 @@ export function mergeRun({ results, previous, order, window, today, known }) {
   let failed = 0;
   for (const [key, r] of results) {
     const prev = prevStatus[key];
-    const old = (prevBySource.get(key) ?? []).filter(inWindow);
+    const before = prevBySource.get(key) ?? [];
+    const old = before.filter(inWindow);
+    // What the last delivery still has in the window: the published dates, or the status count (it also
+    // holds the copies that lost a dedup contest) less the published ones that have left the window.
+    const expected = Math.max(old.length, (prev?.count ?? 0) - (before.length - old.length));
     let state = r.state;
     let error = r.error;
     let events = r.events ?? [];
@@ -179,9 +200,10 @@ export function mergeRun({ results, previous, order, window, today, known }) {
       state = 'ok';
       events = old;
       validators = prev ? { etag: prev.etag, lastModified: prev.lastModified } : null;
-    } else if (state === 'ok' && events.length === 0 && (prev?.count ?? 0) >= DROP_TO_ZERO_FROM) {
+    } else if (state === 'ok' && events.length === 0 && old.length > 0 && expected >= DROP_TO_ZERO_FROM) {
+      // Only with something to keep: a season that has left the window ends in an honest empty feed.
       state = 'error';
-      error = `returned 0 events after ${prev.count} — kept the previous ones`;
+      error = `returned 0 events after ${expected} — kept the previous ones`;
     } else if (state === 'ok') {
       validators = r.validators ?? null;
     }
@@ -219,6 +241,8 @@ export function mergeRun({ results, previous, order, window, today, known }) {
         const n = newsOf(published.get(key) ?? [], prevBySource.get(key) ?? [], previous?.window?.to ?? null);
         news[key] = n;
         if (n.added || n.modified || !changed) changed = today;
+        const again = reissued(published.get(key) ?? [], prevBySource.get(key) ?? []);
+        if (again >= REISSUED_FROM) warnings.push(`${key}: ${again} dates came back under new ids, start and title unchanged — if that repeats, the feed's UIDs do not last: set the source's uid (registry/README.md)`);
       }
       const v = d.validators;
       const etag = typeof v?.etag === 'string' && v.etag.length <= MAX_ETAG ? v.etag : null;
