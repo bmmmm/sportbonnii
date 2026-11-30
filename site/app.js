@@ -264,6 +264,7 @@ function renderTabs() {
   $('zeit-field').hidden = state.ansicht !== 'tabelle' && state.ansicht !== 'karte';
   // Clubs have no kind.
   $('kind-field').hidden = state.ansicht === 'vereine';
+  $('alter-field').hidden = state.ansicht === 'vereine';
   $('ort-field').hidden = !showsGames();
 }
 
@@ -403,16 +404,17 @@ function renderAlso() {
   box.hidden = found.length === 0;
   if (box.hidden) { $('also-list').replaceChildren(); return; }
   const refYear = Number(ctx.today.slice(0, 4));
-  $('also-list').replaceChildren(...found.map(({ sport, event }) => {
+  $('also-list').replaceChildren(...found.map(({ sport, sports, event }) => {
     const s = ctx.sportsById.get(sport);
-    const patch = { sport: [sport], art: [], ort: 'alle', zeit: 'alle' };
+    // One date of two sports that have no other stands once, under both labels, and opens both.
+    const patch = { sport: sports, art: [], ort: 'alle', zeit: 'alle' };
     const li = el('li', 'also-entry');
     const a = el('a', 'also-item');
     a.href = formatHash({ ...state, ...patch }) || '#';
     a.dataset.sport = sport;
     a.style.setProperty('--sport', s.colour ?? '#787878');
     const club = event.club ? ctx.clubsById.get(event.club)?.name : null;
-    a.append(el('span', 'also-sport', s.label), el('span', 'also-name', event.title), el('span', 'also-meta', [formatShortDate(event.start.slice(0, 10), refYear), club].filter(Boolean).join(' · ')));
+    a.append(el('span', 'also-sport', sports.map((id) => ctx.sportsById.get(id).label).join(' · ')), el('span', 'also-name', event.title), el('span', 'also-meta', [formatShortDate(event.start.slice(0, 10), refYear), club].filter(Boolean).join(' · ')));
     a.addEventListener('click', (ev) => {
       if (ev.button || ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey) return;
       ev.preventDefault();

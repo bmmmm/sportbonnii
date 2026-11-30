@@ -213,7 +213,9 @@ test('subscription: the feed of exactly the view where one is published, else th
   const broader = (o) => { const r = sub(every(o)); return [r.file, r.exact, r.pageOnly.join()]; };
   assert.deepEqual(broader({ q: 'camp' }), ['alle.ics', false, 'Suche']);
   assert.deepEqual(broader({ sport: ['rugby', 'tennis'] }), ['alle.ics', false, 'Sportart'], 'two sports have no feed of their own');
-  assert.deepEqual(broader({ verein: 'bsv-roleber', sport: ['fussball'] }), ['verein-bsv-roleber.ics', false, 'Sportart']);
+  assert.deepEqual(subscription(every({ verein: 'bsv-roleber', sport: ['fussball'] }), ctx).pageOnly, ['Sportart'], 'a club with a sport has no feed of its own');
+  assert.deepEqual(broader({ verein: 'bsv-roleber', sport: ['fussball'] }), ['verein-bsv-roleber.ics', true, ''], '… but every date of this club is football: its feed is the view, and no hint says it holds more');
+  assert.deepEqual(broader({ verein: 'bsv-roleber', sport: ['fussball', 'rugby'], q: 'kreisliga' }), ['verein-bsv-roleber.ics', false, 'Sportart,Suche']);
   assert.deepEqual(broader({ sport: ['rugby'], art: ['training'] }), ['sport-rugby.ics', false, 'Art']);
   assert.deepEqual(broader({ art: ['spiel', 'training'], ort: 'heim' }), ['alle_ohne-auswaerts.ics', false, 'Art']);
   assert.deepEqual(broader({ art: ['spiel'], ort: 'auswaerts' }), ['alle_spiele.ics', false, 'Spielort']);
@@ -272,6 +274,21 @@ test('„Auch in Bonn“: the next date of each sport the list does not hold, th
   ];
   const got = alsoInBonn(list, state({}), ctx, []);
   assert.deepEqual(got.map((x) => [x.sport, x.event.id]), [['radsport', 'a2'], ['schwimmen', 'a5'], ['tennis', 'a6']]);
+  assert.deepEqual(got.map((x) => x.sports), [['radsport'], ['schwimmen'], ['tennis']], 'a sport with a date of its own stands alone');
+  // A running date that began before today is the next one only when nothing starts today or later.
+  const season = made('s1', ['tennis'], { allDay: true, start: '2026-10-01', end: '2027-04-01', title: 'Wintersaison' });
+  const coming = made('s2', ['tennis'], { start: '2026-10-25T10:00:00+02:00' });
+  assert.deepEqual(alsoInBonn([season, coming], state({}), ctx, []).map((x) => [x.event.id, x.count]), [['s2', 2]], 'the date ahead, not the season that began on 1 October');
+  assert.deepEqual(alsoInBonn([season], state({}), ctx, []).map((x) => x.event.id), ['s1'], 'the running one when it is all there is');
+  // Two sports that share their only date: one entry under both labels, the rarer sport first — neither is dropped.
+  const both = made('b1', ['schwimmen', 'radsport'], { start: '2026-10-23T10:00:00+02:00' });
+  assert.deepEqual(alsoInBonn([both], state({}), ctx, []).map((x) => [x.sport, x.sports, x.event.id]), [['radsport', ['radsport', 'schwimmen'], 'b1']]);
+  assert.deepEqual(alsoInBonn([both, made('b2', ['schwimmen'], { start: '2026-11-02T10:00:00+01:00' })], state({}), ctx, []).map((x) => [x.sports, x.event.id]),
+    [[['radsport'], 'b1'], [['schwimmen'], 'b2']], 'with another date of its own the second sport takes that one');
+  // A meeting advertises no sport: skipped, and a sport with nothing else is left out.
+  const meetings = ['Mitgliederversammlung der Tennisabteilung', 'Vorstandssitzung', 'Trainerbesprechung', 'Treffen des Vorstands'].map((title, i) => made(`m${i}`, ['tennis'], { title, start: `2026-10-2${i}T19:00:00+02:00` }));
+  assert.deepEqual(alsoInBonn(meetings, state({}), ctx, []), []);
+  assert.deepEqual(alsoInBonn([...meetings, coming], state({}), ctx, []).map((x) => [x.event.id, x.count]), [['s2', 1]], 'the game after the meetings');
   const many = sports.filter((x) => x.id !== 'sonstiges').map((x, i) => made(`m${i}`, [x.id], { start: '2026-10-22T10:00:00+02:00' }));
   assert.ok(many.length > ALSO_MAX);
   assert.equal(alsoInBonn(many, state({}), ctx, []).length, ALSO_MAX);

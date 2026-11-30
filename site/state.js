@@ -186,14 +186,22 @@ export function ageCounts(events, state, ctx, opts = {}) {
 /** How many sports „Auch in Bonn“ names at most. */
 export const ALSO_MAX = 6;
 
+// A meeting does not advertise a sport: a general assembly is no way to find out what judo is.
+const MEETING = /versammlung|sitzung|besprechung|vorstand/;
+
 /**
  * „Auch in Bonn“: the sports without a date among `shown` (the list on the
- * page), each with its next upcoming date — the rarest first (fewest upcoming
- * dates, then by name), at most ALSO_MAX, so the league sports with their
- * hundreds of dates never fill it. It follows the age filter and nothing
- * else: kind, side and time range are what hides these sports. No cancelled
- * date, no „sonstiges“, no date twice; nothing at all while a sport, a club
- * or a search is chosen. → [{ sport, event, count }]
+ * page), each with its next date — one that starts today or later, a running
+ * one (a season, a course that began weeks ago) only when the sport has no
+ * other —, the rarest first (fewest upcoming dates, then by name), at most
+ * ALSO_MAX, so the league sports with their hundreds of dates never fill it.
+ * It follows the age filter and nothing else: kind, side and time range are
+ * what hides these sports. No cancelled date, no meeting (MEETING), no
+ * „sonstiges“, no date twice: a sport whose next date another sport took
+ * gets its next other one, and when it has none it joins that entry — one
+ * date under both labels. Nothing at all while a sport, a club or a search
+ * is chosen. → [{ sport, sports, event, count }], `sports` being every sport
+ * the entry stands for (`sport` the first).
  */
 export function alsoInBonn(events, state, ctx, shown) {
   if (state.sport.length || state.verein || state.q) return [];
@@ -201,7 +209,7 @@ export function alsoInBonn(events, state, ctx, shown) {
   const wide = { ...defaultState(), art: [], ort: 'alle', zeit: 'alle', alter: state.alter, klasse: state.klasse };
   const bySport = new Map();
   for (const e of applyFilters(events, wide, ctx)) {
-    if (e.status === 'cancelled') continue;
+    if (e.status === 'cancelled' || MEETING.test(fold(e.title))) continue;
     for (const s of e.sports) {
       if (s === 'sonstiges' || have.has(s) || !ctx.sportsById.has(s)) continue;
       if (!bySport.has(s)) bySport.set(s, []);
@@ -210,14 +218,20 @@ export function alsoInBonn(events, state, ctx, shown) {
   }
   const label = (s) => ctx.sportsById.get(s).label;
   const rarest = [...bySport].sort((a, b) => a[1].length - b[1].length || label(a[0]).localeCompare(label(b[0]), 'de'));
-  const used = new Set();
+  const running = (e) => (e.start.slice(0, 10) < ctx.today ? 1 : 0);
+  const entryOf = new Map(); // event id → the entry that names it
   const out = [];
   for (const [sport, list] of rarest) {
-    const event = list.filter((e) => !used.has(e.id)).sort((a, b) => (a.start < b.start ? -1 : a.start > b.start ? 1 : 0))[0];
-    if (!event) continue;
-    used.add(event.id);
-    out.push({ sport, event, count: list.length });
-    if (out.length === ALSO_MAX) break;
+    const next = [...list].sort((a, b) => running(a) - running(b) || (a.start < b.start ? -1 : a.start > b.start ? 1 : 0));
+    const event = next.find((e) => !entryOf.has(e.id));
+    if (!event) {
+      entryOf.get(next[0].id).sports.push(sport);
+      continue;
+    }
+    if (out.length === ALSO_MAX) continue;
+    const entry = { sport, sports: [sport], event, count: list.length };
+    entryOf.set(event.id, entry);
+    out.push(entry);
   }
   return out;
 }
@@ -227,10 +241,12 @@ export function alsoInBonn(events, state, ctx, shown) {
 // A subscription is a file, so only some filter states have one. A variant is
 // { scope: 'alle' | 'sport' | 'verein', id, age: 'alle' | 'erwachsene' |
 // 'jugend' | <class id>, cut: '' | 'spiele' | 'heimspiele' | 'ohne-auswaerts' };
-// the pipeline writes every variant that holds a date (and the three scopes'
-// plain feeds always — their addresses are older than the variants), the page
-// offers a variant under the same test. Both name the file with feedFile and
-// fill it with feedEvents, so a link never delivers something else than it says.
+// the pipeline writes every variant on every run — one without a date as an
+// empty calendar, so an address somebody subscribed to never turns into a
+// 404 when its dates run out —, the page offers a variant only while it holds
+// a date (feedOffered; the three scopes' plain feeds always). Both name the
+// file with feedFile and fill it with feedEvents, so a link never delivers
+// something else than it says.
 
 /** What of the kinds and sides a feed holds: everything, games, home games (the unknown side included), or everything but away games. */
 export const FEED_CUTS = ['', 'spiele', 'heimspiele', 'ohne-auswaerts'];
@@ -270,12 +286,12 @@ export function feedEvents(events, v) {
 
 const plain = (v) => v.age === 'alle' && !v.cut;
 
-/** Is the variant published? A plain feed always, any other while it holds a date. */
-export function feedExists(events, v) {
+/** Does the page offer the variant? A plain feed always, any other while it holds a date (every one is published). */
+export function feedOffered(events, v) {
   return plain(v) || feedEvents(events, v).length > 0;
 }
 
-/** Every variant of the given sports and clubs (ids), plain feeds first; published or not. */
+/** Every variant of the given sports and clubs (ids), plain feeds first: the set the pipeline writes. */
 export function feedVariants(sportIds, clubIds) {
   const scopes = [{ scope: 'alle', id: '' }, ...sportIds.map((id) => ({ scope: 'sport', id })), ...clubIds.map((id) => ({ scope: 'verein', id }))];
   const out = scopes.map((s) => ({ ...s, age: 'alle', cut: '' }));
@@ -310,10 +326,13 @@ export const PAGE_ONLY = ['Sportart', 'Art', 'Spielort', 'Alter', 'Suche'];
 
 /**
  * The subscription for a filter state: the variant that holds exactly the
- * view, else the nearest broader one that is published. `pageOnly` names the
+ * view, else the nearest broader one the page offers. `pageOnly` names the
  * filters the feed does not follow (empty: the feed is the view), `rolling`
- * says the view is cut to a time range the feed runs past. Without `events`
- * every variant counts as published.
+ * says the view is cut to a time range the feed runs past. A broader feed
+ * that holds the very dates of the view (time range lifted) — all three
+ * kinds chosen one by one, a class whose missing kind has no date — is the
+ * view too: nothing is named, it counts as exact. Without `events` every
+ * variant counts as offered and nothing is compared.
  */
 export function subscription(state, ctx, events = null) {
   const only = new Set();
@@ -342,9 +361,16 @@ export function subscription(state, ctx, events = null) {
   if (state.q) only.add('Suche');
   const wanted = { scope, id, age, cut };
   const broader = [wanted, { ...wanted, cut: '' }, { ...wanted, age: AGE_IDS.includes(age) ? 'jugend' : 'alle', cut: '' }, { ...wanted, age: 'alle', cut: '' }];
-  const v = events ? broader.find((x) => feedExists(events, x)) : wanted;
+  const v = events ? broader.find((x) => feedOffered(events, x)) : wanted;
   if (v.cut !== cut) for (const k of cut === 'spiele' ? ['Art'] : cut === 'heimspiele' ? ['Art', 'Spielort'] : ['Spielort']) only.add(k);
   if (v.age !== age) only.add('Alter');
+  if (events && only.size) {
+    const feed = feedEvents(events, v);
+    const view = applyFilters(events, state, ctx, { skipTime: true });
+    const ids = new Set(feed.map((e) => e.id));
+    // Two empty sets prove nothing: an empty view under a broader feed stays a broader feed.
+    if (view.length && view.length === feed.length && view.every((e) => ids.has(e.id))) only.clear();
+  }
   const pageOnly = PAGE_ONLY.filter((k) => only.has(k));
   return { file: feedFile(v), title: feedTitle(v, ctx), exact: !pageOnly.length, pageOnly, rolling: state.ansicht === 'tabelle' && state.zeit !== 'alle' };
 }

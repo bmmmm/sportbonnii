@@ -386,7 +386,7 @@ export function publicRegistry(registry) {
 async function writeOutputs({ outDir, registry, window, events, status, now, build, health }) {
   const icsDir = join(outDir, 'ics');
   await mkdir(icsDir, { recursive: true });
-  for (const f of await readdir(icsDir)) if (f.endsWith('.ics')) await rm(join(icsDir, f));
+  await Promise.all((await readdir(icsDir)).filter((f) => f.endsWith('.ics')).map((f) => rm(join(icsDir, f))));
   const enabled = Object.values(status).filter((s) => s.state !== 'disabled');
   const files = {
     'events.json': formatEventsJson({ window, events }),
@@ -403,17 +403,28 @@ async function writeOutputs({ outDir, registry, window, events, status, now, bui
   };
   for (const [name, text] of Object.entries(files)) await writeFile(join(outDir, name), text);
 
+  await writeFeeds({ icsDir, registry, window, events });
+}
+
+const WRITE_BATCH = 64;
+
+/**
+ * Every feed of the set (site/state.js feedVariants) into `icsDir`, on every
+ * run: an address is subscribed to for good, so a variant whose dates ran
+ * out is an empty calendar, never a missing file. (The page offers a variant
+ * only while it holds a date: feedOffered.) → the number of files.
+ */
+export async function writeFeeds({ icsDir, registry, window, events }) {
   const labels = Object.fromEntries(registry.sports.map((s) => [s.id, s.label]));
   const clubNames = Object.fromEntries(registry.clubs.map((c) => [c.id, c.name]));
-  // The plain feed of everything, of each sport and of each club is always written (its address is public
-  // for good); a variant — an age, a cut of kinds and sides — only while it holds a date. The page offers a
-  // variant under the same test (feedExists), so it never links a file that is not there.
   const names = { sportsById: new Map(registry.sports.map((s) => [s.id, s])), clubsById: new Map(registry.clubs.map((c) => [c.id, c])) };
-  for (const v of feedVariants(registry.sports.map((s) => s.id), registry.clubs.map((c) => c.id))) {
-    const list = feedEvents(events, v);
-    if (!list.length && (v.age !== 'alle' || v.cut)) continue;
-    await writeFile(join(icsDir, feedFile(v)), serializeFeed(list, { name: feedName(v, names), windowFrom: window.from, labels, clubNames }));
+  const variants = feedVariants(registry.sports.map((s) => s.id), registry.clubs.map((c) => c.id));
+  // A few thousand small files: written side by side, a handful at a time.
+  for (let i = 0; i < variants.length; i += WRITE_BATCH) {
+    await Promise.all(variants.slice(i, i + WRITE_BATCH).map((v) =>
+      writeFile(join(icsDir, feedFile(v)), serializeFeed(feedEvents(events, v), { name: feedName(v, names), windowFrom: window.from, labels, clubNames }))));
   }
+  return variants.length;
 }
 
 // Foreign text goes into the CI job summary: code-quote it so it cannot become markup.

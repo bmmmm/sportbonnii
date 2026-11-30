@@ -14,7 +14,7 @@ import { loadRegistry } from '../pipeline/registry.mjs';
 import { buildContext } from '../pipeline/model.mjs';
 import { canonicalJson } from '../pipeline/registry.mjs';
 import { checkSiteData } from '../pipeline/contract.mjs';
-import { feedVariants, feedExists, feedEvents, feedFile } from '../site/state.js';
+import { feedVariants, feedOffered, feedEvents, feedFile } from '../site/state.js';
 
 const fixture = (p) => readFile(new URL(`./fixtures/${p}`, import.meta.url), 'utf8');
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
@@ -82,7 +82,7 @@ test('a run writes contract-conform data and every feed', async () => {
   assert.deepEqual(JSON.parse(files['meta.json']), { checkedAt: NOW.toISOString(), sourcesOk: 2, sourcesTotal: 2 });
 });
 
-test('a run writes exactly the feeds the page offers: every plain one, a variant only while it holds a date', async () => {
+test('a run writes every feed of the set: a variant without a date is an empty calendar, not a missing file', async () => {
   const table = { 'https://rc.example/k.ics': await fixture('ical/edge-cases.ics'), 'https://other.example/z.ics': await fixture('ical/vtimezone.ics') };
   const outs = [];
   for (let i = 0; i < 2; i++) {
@@ -93,9 +93,14 @@ test('a run writes exactly the feeds the page offers: every plain one, a variant
   const [files, again] = outs;
   const ids = (n, key) => JSON.parse(files[n])[key].map((x) => x.id);
   const { events } = JSON.parse(files['events.json']);
-  const want = feedVariants(ids('sports.json', 'sports'), ids('clubs.json', 'clubs')).filter((v) => feedExists(events, v));
+  const want = feedVariants(ids('sports.json', 'sports'), ids('clubs.json', 'clubs'));
   assert.deepEqual(Object.keys(files).filter((n) => n.startsWith('ics/')).sort(), want.map((v) => `ics/${feedFile(v)}`).sort());
-  assert.ok(want.some((v) => v.cut) && want.some((v) => v.age === 'erwachsene'), 'variants beyond the plain feeds');
+  const empty = want.filter((v) => !feedEvents(events, v).length);
+  assert.ok(empty.length > 0 && empty.length < want.length && empty.some((v) => !feedOffered(events, v)), 'some variants hold no date and are not offered');
+  for (const v of empty) {
+    const text = files[`ics/${feedFile(v)}`];
+    assert.ok(text.startsWith('BEGIN:VCALENDAR\r\nVERSION:2.0\r\n') && text.endsWith('END:VCALENDAR\r\n') && !text.includes('BEGIN:VEVENT'), `${feedFile(v)}: a valid calendar without events`);
+  }
   for (const v of want) {
     const uids = (files[`ics/${feedFile(v)}`].match(/^UID:[0-9a-f]{16}/gm) ?? []).map((l) => l.slice(4)).sort();
     assert.deepEqual(uids, feedEvents(events, v).map((e) => e.id).sort(), feedFile(v));

@@ -5,7 +5,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { applyFilters, defaultState, subscription, feedFile, feedState, feedEvents, feedExists, feedVariants, feedName, feedTitle, FEED_AGES, FEED_CUTS } from '../site/state.js';
+import { applyFilters, defaultState, subscription, feedFile, feedState, feedEvents, feedOffered, feedVariants, feedName, feedTitle, FEED_AGES, FEED_CUTS } from '../site/state.js';
 import { serializeFeed } from '../site/ics.js';
 import { AGE_IDS } from '../site/kinds.js';
 import { SLUG } from '../pipeline/registry.mjs';
@@ -17,6 +17,7 @@ const sports = json('sports.json').sports;
 const clubs = json('clubs.json').clubs;
 const ctx = { today: '2026-10-14', clubsById: new Map(clubs.map((c) => [c.id, c])), sportsById: new Map(sports.map((s) => [s.id, s])) };
 const variants = feedVariants(sports.map((s) => s.id), clubs.map((c) => c.id));
+const byFile = new Map(variants.map((v) => [feedFile(v), v]));
 
 test('feedFile: the plain feeds keep their names, a variant adds its age and its cut', () => {
   const name = (scope, id, age, cut) => feedFile({ scope, id, age, cut });
@@ -63,8 +64,9 @@ test('the state of a view leads back to its variant: page and pipeline name the 
   }
 });
 
-test('no file → not offered: only a variant with a date is published, the page falls back to a published one', () => {
-  const published = new Set(variants.filter((v) => feedExists(events, v)).map(feedFile));
+test('empty → not offered: every variant is published, the page offers one only while it holds a date and falls back to one that does', () => {
+  const published = new Set(variants.filter((v) => feedOffered(events, v)).map(feedFile));
+  for (const v of variants) assert.equal(feedOffered(events, v), feedEvents(events, v).length > 0 || (v.age === 'alle' && !v.cut), feedFile(v));
   assert.ok(published.has('alle_ohne-jugend_heimspiele.ics') && published.has('alle_jugend.ics') && published.has('alle_jugend-u17.ics') && published.has('sport-rugby_jugend.ics'));
   assert.ok(!published.has('alle_jugend-u7.ics') && !published.has('sport-tennis_jugend.ics'));
   for (const s of sports) assert.ok(published.has(`sport-${s.id}.ics`), 'a plain feed is there with or without dates');
@@ -72,8 +74,12 @@ test('no file → not offered: only a variant with a date is published, the page
     for (const extra of [{}, { q: 'training' }, { art: ['training'] }, { ort: 'auswaerts' }, { klasse: ['u17', 'u13'], alter: 'jugend' }]) {
       const sub = subscription({ ...feedState(v), ...extra }, ctx, events);
       assert.ok(published.has(sub.file), `${feedFile(v)} + ${JSON.stringify(extra)} → ${sub.file}`);
-      if (sub.exact) assert.equal(sub.pageOnly.length, 0);
-      else assert.ok(sub.pageOnly.length > 0, 'a broader feed names what it does not follow');
+      const feed = feedEvents(events, byFile.get(sub.file));
+      const view = applyFilters(events, { ...feedState(v), ...extra }, ctx, { skipTime: true });
+      // Exact means the very dates of the view; a feed that holds more names what it does not follow.
+      const wanted = sub.file === feedFile(v) && !Object.keys(extra).length;
+      assert.equal(sub.exact, wanted || (view.length > 0 && feed.length === view.length && view.every((e) => feed.includes(e))), `${feedFile(v)} + ${JSON.stringify(extra)}`);
+      assert.equal(sub.exact, sub.pageOnly.length === 0);
     }
   }
 });
@@ -84,12 +90,32 @@ test('a broader feed is a superset of the view', () => {
     for (const base of [defaultState(), { ...defaultState(), art: [], ort: 'alle', zeit: 'alle' }]) {
       const st = { ...base, ...patch };
       const sub = subscription(st, ctx, events);
-      const v = variants.find((x) => feedFile(x) === sub.file);
-      const feed = new Set(feedEvents(events, v).map((e) => e.id));
+      const feed = new Set(feedEvents(events, byFile.get(sub.file)).map((e) => e.id));
       const view = applyFilters(events, st, ctx, { skipTime: true });
       assert.ok(view.every((e) => feed.has(e.id)), `${JSON.stringify(patch)} ⊂ ${sub.file}`);
     }
   }
+});
+
+test('a broader feed that holds exactly the view is exact: no hint claims it holds more', () => {
+  const wide = { ...defaultState(), art: [], ort: 'alle', alter: 'alle', zeit: 'alle' };
+  // Every kind chosen one by one is every kind.
+  const all = subscription({ ...wide, art: ['spiel', 'training', 'veranstaltung'] }, ctx, events);
+  assert.deepEqual([all.file, all.exact, all.pageOnly], ['alle.ics', true, []]);
+  assert.deepEqual(subscription({ ...wide, art: ['spiel', 'training', 'veranstaltung'] }, ctx).pageOnly, ['Art'], 'without the dates nothing can be compared');
+  // A class of which the kind left out has no date.
+  const kinds = (age) => new Set(feedEvents(events, { scope: 'alle', id: '', age, cut: '' }).map((e) => e.kind));
+  const age = AGE_IDS.find((id) => kinds(id).size === 1);
+  assert.ok(age, 'the snapshot holds a class with dates of one kind only');
+  const other = ['spiel', 'training', 'veranstaltung'].filter((k) => !kinds(age).has(k));
+  const one = subscription({ ...wide, alter: 'jugend', klasse: [age], art: [[...kinds(age)][0], other[0]] }, ctx, events);
+  assert.deepEqual([one.file, one.exact], [`alle_jugend-${age}.ics`, true]);
+  // A search that finds everything the feed holds; one that does not.
+  assert.equal(subscription({ ...wide, sport: ['rugby'], q: 'rugby' }, ctx, events).exact, true);
+  const narrow = subscription({ ...wide, q: 'training' }, ctx, events);
+  assert.deepEqual([narrow.exact, narrow.pageOnly], [false, ['Suche']]);
+  const some = subscription({ ...wide, art: ['training'] }, ctx, events);
+  assert.deepEqual([some.file, some.exact, some.pageOnly], ['alle.ics', false, ['Art']]);
 });
 
 test('names: the plain feeds keep theirs, a variant says its cut and its age', () => {
@@ -108,7 +134,7 @@ test('names: the plain feeds keep theirs, a variant says its cut and its age', (
 test('an event has one UID and one body in every variant; no variant carries a run timestamp', () => {
   const body = (text) => new Map(text.split('BEGIN:VEVENT').slice(1).map((b) => [/UID:(\S+)/.exec(b)[1], b.split('END:VEVENT')[0]]));
   const all = body(serializeFeed(events, FEED_OPTS));
-  for (const v of variants.filter((x) => feedExists(events, x))) {
+  for (const v of variants) {
     const text = serializeFeed(feedEvents(events, v), { ...FEED_OPTS, name: feedName(v, ctx) });
     for (const [uid, b] of body(text)) assert.equal(b, all.get(uid), `${feedFile(v)} ${uid}`);
     assert.deepEqual([...new Set(text.match(/DTSTAMP:\S+/g) ?? [])].filter((x) => x !== `DTSTAMP:${FEED_OPTS.windowFrom.replace(/-/g, '')}T000000Z`), [], feedFile(v));

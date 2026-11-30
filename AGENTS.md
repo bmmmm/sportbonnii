@@ -324,7 +324,9 @@ store index — run installs unsandboxed.
   is `erwachsene` by default (every date without `age`), `alter=jugend` shows
   the youth dates alone, `alter=u17,u15` single classes (a date naming several
   matches any of them), `alter=alle` both. The class chips show only while
-  „Jugend" is chosen, and only classes the data holds. A date whose class
+  „Jugend" is chosen, and only classes the data holds; the club directory
+  filters no dates, so the whole „Alter" field is hidden there, like the
+  kind field (gate-checked). A date whose class
   cannot be read counts as adult or general and is never hidden by the
   default. The search finds a youth date by „Jugend", its class label and
   its U-numbers whatever the title says.
@@ -345,25 +347,41 @@ store index — run installs unsandboxed.
   the opening view. `_` parts the name because no id holds one. The pipeline
   and the page share `feedFile` (the name), `feedEvents` (the dates:
   `applyFilters` on the variant's state, past dates of the window included)
-  and `feedExists`: the plain feeds (`alle.ics`, `sport-…`, `verein-…`) are
-  always written and keep every date, youth and away games included — their
-  addresses are subscribed to —, a variant only while it holds a date, and
-  the page offers a variant under the same test, so no link leads to a
-  missing file. A state outside the set (a search, two sports or classes,
-  trainings alone, away games alone, a club with a sport) gets the nearest
-  broader published feed, a hint naming the filters it does not follow
-  (`pageOnly`) and the one-off download of exactly the dates shown; the time
-  range is never a feed's (it rolls on, the hint says so). An event has the
-  same UID and body in every variant. Measured 2026-11-30: 475 files,
-  11.4 MB (52 plain ones, 1.6 MB, before); at most 2288 names. The smoke
-  gate holds a fetched `site/data/ics` to exactly that set and each file to
-  its view's event ids.
+  and `feedOffered`. Every variant is written on every run (`writeFeeds` in
+  run.mjs) — one without a date as an empty, valid calendar —, because an
+  address is subscribed to for good: when a variant's dates run out, the
+  subscriber's calendar empties instead of failing on a 404. The plain feeds
+  (`alle.ics`, `sport-…`, `verein-…`) keep every date, youth and away games
+  included. The page offers a variant only while it holds a date (the plain
+  ones always), so no link leads to an empty calendar. A state outside the
+  set (a search, two sports or classes, trainings alone, away games alone, a
+  club with a sport) gets the nearest broader feed, a hint naming the
+  filters it does not follow (`pageOnly`) and the one-off download of
+  exactly the dates shown; when that broader feed holds exactly the dates of
+  the view (time range aside, and the view not empty) it is exact today and
+  the hint is dropped. The time range is never a feed's (it rolls on, the
+  hint says so). An event has the same UID and body in every variant.
+  What the age classes changed for an existing subscriber of a plain feed:
+  the dates, their UIDs and every other line are as before; a youth date
+  gained a CATEGORIES entry („Jugend" and its classes) — once, and accepted
+  (test-pinned: a date without a class has the bytes it had). A client that
+  shows or filters by category sees it; nothing is added or removed.
+  Measured 2026-11-30: 2288 files, 11.9 MB, 1832 of them empty calendars
+  (475 files, 11.4 MB while empty variants were left out; 52 plain ones,
+  1.6 MB, before the variants). The smoke gate holds a fetched
+  `site/data/ics` to exactly that set, each file to a valid calendar with
+  its view's event ids, and the offered ones to the non-empty ones.
 - „Auch in Bonn“ (`alsoInBonn`, the `#also` strip under the table view's
-  list): the next upcoming date of each sport the list does not hold, the
-  sport with the fewest upcoming dates first, at most `ALSO_MAX` (6) — the
-  league sports never fill it. It follows the age filter only (kind, side
-  and range are what hides those sports); no cancelled date, no
-  „sonstiges“, no date twice; no strip while a sport, a club or a search is
+  list): the next date of each sport the list does not hold, the sport with
+  the fewest upcoming dates first, at most `ALSO_MAX` (6) — the league
+  sports never fill it. The next date is one that starts today or later; a
+  running one (a season, a course that began weeks ago) only when the sport
+  has no other. It follows the age filter only (kind, side and range are
+  what hides those sports); no cancelled date, no meeting (`MEETING`:
+  Versammlung, Sitzung, Besprechung, Vorstand), no „sonstiges“, no date
+  twice: a sport whose date another sport took gets its next other one, and
+  when it has none it joins that entry — one date under both labels, the
+  link opens both sports. No strip while a sport, a club or a search is
   chosen, nor when nothing is missing. An entry is a link to the sport's
   dates with kind, side and range lifted; the strip goes with the click, so
   the count takes the focus. It stands below the list and so never moves a

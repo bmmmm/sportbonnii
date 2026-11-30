@@ -430,7 +430,12 @@ try {
   check(noneLeft.rows === 0 && /ausgeblendet/.test(noneLeft.hidden ?? '') && noneLeft.offer && noneLeft.chip === 'true',
     'a class without dates says how many dates the filters hide and offers them; its chip stays to be released', `empty class: ${JSON.stringify(noneLeft)}`);
   await open('#ansicht=vereine');
-  check(await evaluate(`document.getElementById('kind-field').hidden || getComputedStyle(document.getElementById('f-alter')).display === 'none' || document.getElementById('f-alter').getClientRects().length === 0`), 'the club directory shows no age switch', 'age switch visible in the directory');
+  const ageInDirectory = await evaluate(`({ hidden: document.getElementById('alter-field').hidden, boxes: document.getElementById('f-alter').getClientRects().length, label: document.getElementById('alter-label').getClientRects().length })`);
+  check(ageInDirectory.hidden === true && ageInDirectory.boxes === 0 && ageInDirectory.label === 0,
+    'the club directory shows no age switch: the field is hidden like the kind field', `age switch in the directory: ${JSON.stringify(ageInDirectory)}`);
+  await open('#ansicht=tabelle');
+  const ageInTable = await evaluate(`({ hidden: document.getElementById('alter-field').hidden, boxes: document.getElementById('f-alter').getClientRects().length })`);
+  check(ageInTable.hidden === false && ageInTable.boxes > 0, 'the age switch is back in the table', `age switch in the table: ${JSON.stringify(ageInTable)}`);
   for (const width of [320, 390]) {
     await t.send('Emulation.setDeviceMetricsOverride', { width, height: 844, deviceScaleFactor: 2, mobile: true });
     await open('#art=alle&ort=alle&alter=jugend&zeit=alle');
@@ -710,9 +715,13 @@ try {
   const names = [await dlName('#sport=rugby'), await dlName('#ort=auswaerts'), await dlName('#art=alle&ort=auswaerts')];
   check(JSON.stringify(names) === JSON.stringify(['sportbonnii-rugby-spiele-wettkampfe-heimspiele.ics', 'sportbonnii-spiele-wettkampfe-auswartsspiele.ics', 'sportbonnii-ohne-heimspiele.ics']),
     'the download name names the side: Heimspiele, Auswärtsspiele, ohne Heimspiele', `download names: ${JSON.stringify(names)}`);
+  await open('#sport=rugby,fussball');
+  const sportsHint = await evaluate(`document.getElementById('sub-hint').textContent`);
+  check(sportsHint === 'Für genau diese Auswahl gibt es kein Abo. Dieses enthält mehr: Sportart gilt nur hier auf der Seite. Genau die angezeigten Termine gibt es einmalig als Datei („.ics“).', 'a feed that holds more than the two sports chosen says the sport is page-only', `sports sub hint: ${sportsHint}`);
+  // A club with one sport: its feed holds exactly what the view shows, so no hint claims otherwise.
   await open('#verein=rc-bonn-rhein-sieg&sport=rugby');
   const clubHint = await evaluate(`document.getElementById('sub-hint').textContent`);
-  check(clubHint === 'Für genau diese Auswahl gibt es kein Abo. Dieses enthält mehr: Sportart gilt nur hier auf der Seite. Genau die angezeigten Termine gibt es einmalig als Datei („.ics“).', 'a club feed with a sport chosen says the sport is page-only', `club sub hint: ${clubHint}`);
+  check(/^Das Abo enthält genau diese Auswahl/.test(clubHint), 'a broader feed that holds exactly the dates of the view is called exact', `club sub hint: ${clubHint}`);
   // The subscription follows the filter: the feed of exactly the view where the pipeline writes one, else a broader one that says so.
   const offered = async (hash) => {
     await open(hash);
@@ -729,7 +738,8 @@ try {
     ['#art=alle&ort=alle&alter=alle&zeit=alle', 'alle.ics', 'Alle Termine aller Vereine', EXACT, 'everything'],
     ['#q=Roleber', 'alle_ohne-jugend_heimspiele.ics', 'Heimspiele aller Vereine – ohne Jugend', /Suche gilt nur hier auf der Seite\. Genau die angezeigten Termine gibt es einmalig als Datei/, 'a search'],
     ['#sport=tennis&alter=jugend', 'sport-tennis.ics', 'Alle Tennis-Termine', /Art, Spielort und Alter gelten nur hier/, 'a sport without youth dates (no such file)'],
-    ['#alter=u17,u13', 'alle_jugend_heimspiele.ics', 'Heimspiele aller Vereine – nur Jugend', /Alter gilt nur hier/, 'two classes'],
+    ['#alter=u19,u13', 'alle_jugend_heimspiele.ics', 'Heimspiele aller Vereine – nur Jugend', /Alter gilt nur hier/, 'two classes'],
+    ['#alter=u17,u13', 'alle_jugend_heimspiele.ics', 'Heimspiele aller Vereine – nur Jugend', EXACT, 'two classes that are all the youth feed holds'],
   ];
   for (const [hash, file, title, hint, what] of feeds) {
     const got = await offered(hash);
