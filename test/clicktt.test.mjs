@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { parseMeetings, parseVenues, requestUrl, clubPageUrl, clubIdOf, fetchEvents, CONDITIONAL, MATCH_MS } from '../pipeline/adapters/clicktt.mjs';
+import { parseMeetings, parseVenues, requestUrl, clubPageUrl, clubIdOf, fetchEvents, CONDITIONAL, MATCH_MS, MAX_TITLE } from '../pipeline/adapters/clicktt.mjs';
 import { normalizeEvent, buildContext } from '../pipeline/model.mjs';
 import { loadRegistry } from '../pipeline/registry.mjs';
 import { checkEvent } from '../pipeline/contract.mjs';
@@ -136,6 +136,22 @@ test('clicktt: no club id, a foreign page and a table without its columns are er
     await assert.rejects(fetchEvents({ url }, { window, get: async () => ({ body: meetings }) }), /clubMeetings\?club=<id>/);
   }
   assert.throws(() => parseMeetings('<html><body>Verifizierung</body></html>'), /invalid click-TT page/);
+  // What came instead is named: the page's title on one line, and its length.
+  const said = (html) => { try { parseMeetings(html); } catch (e) { return e.message; } return null; };
+  const check = '<html><head><TITLE lang="de">\n  Sicherheits&uuml;berpr&uuml;fung\n  <b>erforderlich</b> </TITLE></head><body>Bitte warten</body></html>';
+  assert.equal(said(check), `invalid click-TT page: neither a table of matches nor the search form (title "Sicherheitsüberprüfung erforderlich", ${check.length} characters)`);
+  assert.equal(said('<html><body>Verifizierung</body></html>'), 'invalid click-TT page: neither a table of matches nor the search form (no title, 39 characters)');
+  assert.equal(said(''), 'invalid click-TT page: neither a table of matches nor the search form (no title, 0 characters)');
+  assert.match(said('<title>   </title>'), /\(no title, 18 characters\)$/, 'an empty title is none');
+  assert.match(said('<title>Unclosed'), /\(no title, 15 characters\)$/);
+  const long = said(`<title>${'Wartung '.repeat(40)}</title>`);
+  assert.equal(long.match(/title "([^"]*)"/)[1].length, MAX_TITLE, 'a long title is cut');
+  assert.ok(!/[\r\n]/.test(said('<title>a\r\nb</title>')) && /title "a b"/.test(said('<title>a\r\nb</title>')), 'always one line');
+  assert.match(said(`<title>${'😀'.repeat(100)}</title>`), /title "(?:😀){80}"/u, 'cut between characters, never inside one');
+  const started = performance.now();
+  assert.match(said('<title>'.repeat(50_000)), /no title, 350000 characters/);
+  assert.match(said(`<title>${'<'.repeat(300_000)}</title>`), /title "/);
+  assert.ok(performance.now() - started < 1000, 'a hostile page is read once');
   assert.throws(() => parseMeetings('<table class="result-set"><tr><th>Datum</th><th>Zeit</th></tr></table>'), /no column Heimmannschaft, Gastmannschaft/);
   assert.deepEqual(parseMeetings('<form><input name="searchTimeRangeFrom"/></form>'), { events: [], warnings: [] });
 });

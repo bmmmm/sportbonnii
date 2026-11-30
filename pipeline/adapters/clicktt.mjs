@@ -76,6 +76,19 @@ function resultTable(html) {
   return end === -1 ? null : html.slice(at, end);
 }
 
+/** The longest page title an error message quotes. */
+export const MAX_TITLE = 80;
+
+/**
+ * What a page that is not the portal's says about itself, for the error: its title — one line, at most MAX_TITLE
+ * characters — and its length. (A verification page, a maintenance notice and an empty answer read alike otherwise.)
+ */
+function pageNote(html) {
+  const title = singleLineText(elementsOf(html, 'title')[0]?.body ?? '');
+  const quoted = title ? `title "${[...title].slice(0, MAX_TITLE).join('')}"` : 'no title';
+  return `${quoted}, ${html.length} characters`;
+}
+
 /**
  * Parse a clubMeetings page: raw events without places, each with `home` (the home club's id on the portal, or
  * null) and `venue` (the number of that club's venue, or null) for fetchEvents to resolve.
@@ -84,7 +97,7 @@ export function parseMeetings(html, pageUrl = null) {
   const warnings = createWarningSink();
   const table = resultTable(html);
   if (table === null) {
-    if (!html.includes('name="searchTimeRangeFrom"')) throw new Error('invalid click-TT page: neither a table of matches nor the search form');
+    if (!html.includes('name="searchTimeRangeFrom"')) throw new Error(`invalid click-TT page: neither a table of matches nor the search form (${pageNote(html)})`);
     return { events: [], warnings: warnings.list() };
   }
   const events = [];

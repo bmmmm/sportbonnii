@@ -73,7 +73,9 @@ store index — run installs unsandboxed.
   found by their headings (a cup match adds one); the title is
   „Heim vs Gast (Liga)", the uid start + title, a match lasts `MATCH_MS`. A
   home match takes its place from the club's page (a second request, only
-  when there is one); an away match has none.
+  when there is one); an away match has none. An answer that is not the
+  portal's page is an error naming what came instead: the page's title (one
+  line, at most `MAX_TITLE` characters, or „no title") and its length.
   `ical` takes an event's link from an HTML description when the feed gives
   none, unwrapping Google's redirect (`google.com/url?q=`). `tec` follows
   `next_rest_url` on the source's site, with or without `www.`.
