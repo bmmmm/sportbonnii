@@ -49,7 +49,7 @@ import { homedir, tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { openTarget } from './cdp.mjs';
-import { applyFilters, defaultState } from '../../site/state.js';
+import { applyFilters, defaultState, alsoInBonn, subscription, parseHash } from '../../site/state.js';
 import { mapPlaces, eventVenue, TILE_URL } from '../../site/map.js';
 import { PAGE } from '../../site/table.js';
 import { KIND_IDS } from '../../site/kinds.js';
@@ -138,6 +138,7 @@ const events = (await json('events.json')).events;
 const clubs = (await json('clubs.json')).clubs;
 const sports = (await json('sports.json')).sports;
 const ctx = { today: TODAY, clubsById: new Map(clubs.map((c) => [c.id, c])), sportsById: new Map(sports.map((s) => [s.id, s])) };
+const hashState = (hash) => parseHash(hash, { sportIds: new Set(sports.map((x) => x.id)), clubIds: new Set(clubs.map((x) => x.id)) });
 const expectRows = (patch) => applyFilters(events, { ...defaultState(), ...patch }, ctx).length;
 
 try {
@@ -697,10 +698,10 @@ try {
     return { name, vevents: (text.match(/BEGIN:VEVENT/g) || []).length, crlf: text.includes('\\r\\n'), rows: document.querySelectorAll('#table tbody tr').length };
   })()`);
   const subHint = await evaluate(`document.getElementById('sub-hint').textContent`);
-  check(subHint === 'Das Abo enthält alle Rugby-Termine – Art, Spielort, Alter, Suche und Zeitraum gelten nur hier auf der Seite.', 'the subscription hint names what the feed holds', `sub hint: ${subHint}`);
+  check(subHint === 'Das Abo enthält genau diese Auswahl – fortlaufend, nicht nur den gewählten Zeitraum.', 'the subscription hint says the feed is the view, and that it runs past the week', `sub hint: ${subHint}`);
   check(dl.name === 'sportbonnii-rugby-ohne-auswartsspiele.ics' && dl.vevents === dl.rows && dl.rows === expectRows({ sport: ['rugby'], art: [] }) && dl.crlf, `.ics download: ${dl.vevents} VEVENTs = ${dl.rows} rows, ${dl.name}`, `download: ${JSON.stringify(dl)}`);
   const sub = await evaluate(`({ hidden: document.getElementById('subscribe').hidden, webcal: document.getElementById('sub-webcal').getAttribute('href'), url: document.getElementById('sub-url').value })`);
-  check(!sub.hidden && sub.webcal === `webcal://127.0.0.1:${httpPort}/data/ics/sport-rugby.ics` && sub.url === `${BASE}data/ics/sport-rugby.ics`, 'one sport offers its feed, derived from the page location', `subscribe: ${JSON.stringify(sub)}`);
+  check(!sub.hidden && sub.webcal === `webcal://127.0.0.1:${httpPort}/data/ics/sport-rugby_ohne-jugend_ohne-auswaerts.ics` && sub.url === `${BASE}data/ics/sport-rugby_ohne-jugend_ohne-auswaerts.ics`, 'one sport offers the feed of its view (no youth, no away games), derived from the page location', `subscribe: ${JSON.stringify(sub)}`);
   // The file name says which side it holds: games only, or everything but the other side's games.
   const dlName = async (hash) => {
     await open(hash);
@@ -711,7 +712,35 @@ try {
     'the download name names the side: Heimspiele, Auswärtsspiele, ohne Heimspiele', `download names: ${JSON.stringify(names)}`);
   await open('#verein=rc-bonn-rhein-sieg&sport=rugby');
   const clubHint = await evaluate(`document.getElementById('sub-hint').textContent`);
-  check(clubHint === 'Das Abo enthält alle Termine von Rugby Club Bonn-Rhein-Sieg – Sportart, Art, Spielort, Alter, Suche und Zeitraum gelten nur hier auf der Seite.', 'a club feed with a sport chosen says the sport is page-only too', `club sub hint: ${clubHint}`);
+  check(clubHint === 'Für genau diese Auswahl gibt es kein Abo. Dieses enthält mehr: Sportart gilt nur hier auf der Seite. Genau die angezeigten Termine gibt es einmalig als Datei („.ics“).', 'a club feed with a sport chosen says the sport is page-only', `club sub hint: ${clubHint}`);
+  // The subscription follows the filter: the feed of exactly the view where the pipeline writes one, else a broader one that says so.
+  const offered = async (hash) => {
+    await open(hash);
+    return evaluate(`({ title: document.getElementById('sub-title').textContent, file: document.getElementById('sub-url').value.split('/data/ics/')[1], webcal: document.getElementById('sub-webcal').getAttribute('href').split('/data/ics/')[1],
+      hint: document.getElementById('sub-hint').textContent, hidden: document.getElementById('subscribe').hidden, download: !document.getElementById('download').disabled })`);
+  };
+  const EXACT = /^Das Abo enthält genau diese Auswahl/;
+  const BROADER = /^Für genau diese Auswahl gibt es kein Abo\. Dieses enthält mehr: /;
+  const feeds = [
+    ['', 'alle_ohne-jugend_heimspiele.ics', 'Heimspiele aller Vereine – ohne Jugend', EXACT, 'the default view'],
+    ['#alter=jugend', 'alle_jugend_heimspiele.ics', 'Heimspiele aller Vereine – nur Jugend', EXACT, '"Jugend"'],
+    ['#alter=u17', 'alle_jugend-u17_heimspiele.ics', 'Heimspiele aller Vereine – nur B-Jugend', EXACT, 'one class'],
+    ['#sport=rugby&art=alle&ort=alle&alter=jugend&zeit=alle', 'sport-rugby_jugend.ics', 'Rugby: Termine – nur Jugend', EXACT, 'a sport and "Jugend"'],
+    ['#art=alle&ort=alle&alter=alle&zeit=alle', 'alle.ics', 'Alle Termine aller Vereine', EXACT, 'everything'],
+    ['#q=Roleber', 'alle_ohne-jugend_heimspiele.ics', 'Heimspiele aller Vereine – ohne Jugend', /Suche gilt nur hier auf der Seite\. Genau die angezeigten Termine gibt es einmalig als Datei/, 'a search'],
+    ['#sport=tennis&alter=jugend', 'sport-tennis.ics', 'Alle Tennis-Termine', /Art, Spielort und Alter gelten nur hier/, 'a sport without youth dates (no such file)'],
+    ['#alter=u17,u13', 'alle_jugend_heimspiele.ics', 'Heimspiele aller Vereine – nur Jugend', /Alter gilt nur hier/, 'two classes'],
+  ];
+  for (const [hash, file, title, hint, what] of feeds) {
+    const got = await offered(hash);
+    const exact = hint === EXACT;
+    check(!got.hidden && got.file === file && got.webcal === file && got.title === title && hint.test(got.hint) && (exact || BROADER.test(got.hint))
+      && subscription(hashState(hash), ctx, events).file === file,
+    `subscription for ${what}: ${file}${exact ? '' : ' — broader, and the hint says in what'}`, `subscription ${hash || '(default)'}: ${JSON.stringify(got)}`);
+  }
+  const searched = await offered('#q=Roleber');
+  check(searched.download, 'with a search the one-off download of the dates shown stays on offer', `download with a search: ${JSON.stringify(searched)}`);
+
 
   // --- 7. clubs
   await open('#art=alle&ort=alle&alter=alle&zeit=alle&q=Jugendturnier');
@@ -902,6 +931,42 @@ try {
   await waitFor(`document.querySelectorAll('#map .map-tile').length > 0`, 'the phone map to draw its tiles', 6000);
   const phoneMap = await evaluate(`({ w: document.querySelector('#map .map').getBoundingClientRect().width, markers: document.querySelectorAll('#map .map-marker').length, overflow: document.documentElement.scrollWidth > innerWidth + 1 })`);
   check(phoneMap.w > 300 && phoneMap.markers > 0 && !phoneMap.overflow, `390 px: the map spans ${Math.round(phoneMap.w)} px, no horizontal overflow`, `phone map: ${JSON.stringify(phoneMap)}`);
+  // --- 8a. „Auch in Bonn“: under the list, the next date of each sport the list does not hold — at every width
+  const wantAlso = alsoInBonn(events, defaultState(), ctx, applyFilters(events, defaultState(), ctx));
+  for (const width of [320, 390, 820, 1000, 1100]) {
+    await t.send('Emulation.setDeviceMetricsOverride', width < 600 ? { width, height: 844, deviceScaleFactor: 2, mobile: true } : { width, height: 900, deviceScaleFactor: 1, mobile: false });
+    await open();
+    const strip = await evaluate(`(() => { const box = document.getElementById('also'); const w = document.documentElement.clientWidth; const items = [...box.querySelectorAll('.also-item')];
+      const list = document.getElementById('table').getBoundingClientRect();
+      return { hidden: box.hidden, title: box.querySelector('h2').textContent, labelled: box.getAttribute('aria-labelledby') === box.querySelector('h2').id, sports: items.map((a) => a.dataset.sport),
+        texts: items.map((a) => [...a.children].map((c) => c.textContent)), coloured: items.every((a) => a.style.getPropertyValue('--sport') !== ''), links: items.every((a) => a.tabIndex === 0 && a.getAttribute('href').startsWith('#sport=')),
+        out: items.filter((a) => { const r = a.getBoundingClientRect(); return r.left < -1 || r.right > w + 1 || a.scrollWidth > a.clientWidth + 1; }).length,
+        below: box.getBoundingClientRect().top >= list.bottom - 1, overflow: document.documentElement.scrollWidth > document.documentElement.clientWidth + 1 }; })()`);
+    const first = wantAlso[0];
+    check(!strip.hidden && strip.title === 'Auch in Bonn' && strip.labelled && strip.sports.join() === wantAlso.map((x) => x.sport).join() && strip.sports.length > 0 && strip.coloured && strip.links
+      && strip.texts[0][0] === ctx.sportsById.get(first.sport).label && strip.texts[0][1] === first.event.title && strip.texts[0][2].includes(ctx.clubsById.get(first.event.club)?.name ?? '')
+      && strip.out === 0 && strip.below && !strip.overflow,
+    `${width} px: „Auch in Bonn“ names ${strip.sports.length} sports under the list (${strip.sports.join(', ')}), rarest first, within the screen`, `${width} px also: ${JSON.stringify(strip)}`);
+  }
+  await t.send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false });
+  await open();
+  // The strip is below the list and comes with the first render: no row moves when it appears.
+  await evaluate(`document.querySelector('#also .also-item').focus(), true`);
+  const alsoFocus = await evaluate(`document.activeElement?.dataset?.sport ?? null`);
+  await clickAt(`document.querySelector('#also .also-item')`);
+  const went = await evaluate(`({ hash: location.hash, hidden: document.getElementById('also').hidden, focus: document.activeElement?.id ?? null, rows: document.querySelectorAll('#table tbody tr').length })`);
+  check(alsoFocus === wantAlso[0].sport && went.hash === `#sport=${wantAlso[0].sport}&art=alle&ort=alle&zeit=alle` && went.hidden && went.focus === 'result' && went.rows === expectRows({ sport: [wantAlso[0].sport], art: [], ort: 'alle', zeit: 'alle' }) && went.rows > 0,
+    `an entry is a link the keyboard reaches; it opens the sport's ${went.rows} date(s) of every kind (${went.hash}), the strip goes, focus on the count`, `also click: ${JSON.stringify({ alsoFocus, went })}`);
+  const noStrip = [];
+  for (const hash of ['#sport=rugby', '#verein=bsv-roleber', '#q=lauf', '#art=alle&ort=alle&zeit=alle', '#ansicht=kalender', '#ansicht=vereine']) {
+    await open(hash);
+    if (!(await evaluate(`document.getElementById('also').hidden`))) noStrip.push(hash);
+  }
+  check(noStrip.length === 0, 'no strip with a sport, a club or a search chosen, with nothing hidden, or beside the calendar and the directory', `strip shown for: ${noStrip.join(', ')}`);
+  await open('#alter=jugend');
+  const youthAlso = await evaluate(`[...document.querySelectorAll('#also .also-item')].map((a) => a.dataset.sport).join()`);
+  const wantYouth = alsoInBonn(events, { ...defaultState(), alter: 'jugend' }, ctx, applyFilters(events, { ...defaultState(), alter: 'jugend' }, ctx));
+  check(youthAlso === wantYouth.map((x) => x.sport).join(), `the strip follows the age filter: under "Jugend" ${wantYouth.length ? wantYouth.map((x) => x.sport).join(', ') : 'nothing'}`, `youth strip: ${youthAlso}`);
   // --- 8b. between phone and desktop: cards below 1000 px, the table from there on — and its narrowest form still has room for the titles
   // Every date, so each column holds its longest text. A desktop window has a scrollbar: the page must fit beside it (clientWidth), not just the window.
   const band = async (width) => {

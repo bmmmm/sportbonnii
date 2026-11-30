@@ -133,7 +133,8 @@ store index — run installs unsandboxed.
   Three or more dates that come back under new ids with their start and
   title unchanged are a warning (`reissued`): the mark of a feed whose UIDs
   do not last.
-- `pipeline/run.mjs` — window (1st of last month … 1st of month +13),
+- `pipeline/run.mjs` — window (1st of last month … 1st of month +13), the
+  feeds (`site/data/ics/`, named and filled by `site/state.js`),
   previous state (local or `$PREVIOUS_STATE_URL` — read up to three times,
   a 404 is the first deploy —, with meta.json's `build`; the line under the
   summary's heading names the state the run started from, or the read-back
@@ -169,7 +170,7 @@ store index — run installs unsandboxed.
   merge.
 - `site/` — shipped byte for byte: `index.html`, `404.html`, `style.css`,
   `app.js` (wiring), `data.js` (the only `fetch`), `state.js` (hash codec,
-  filters, chip counts, sole `history` writer; the search via `clipQuery` —
+  filters, chip counts, the feed set and `subscription`, `alsoInBonn`, sole `history` writer; the search via `clipQuery` —
   trimmed, whole characters, blanks alone are no filter —; `isAnchor`: a
   fragment without `=` names a place, so the skip link moves the focus and
   never touches the address), `store.js` (kept filter
@@ -304,12 +305,42 @@ store index — run installs unsandboxed.
   „Jugend" is chosen, and only classes the data holds. A date whose class
   cannot be read counts as adult or general and is never hidden by the
   default. The search finds a youth date by „Jugend", its class label and
-  its U-numbers whatever the title says. A page filter only: the
-  subscription feeds hold every age.
+  its U-numbers whatever the title says.
   Known limits: a class only the tags name reaches a kept event when its
   source answers (`changed` moves once for it); hockey's „Knaben A" letters
   mean other years, so they are youth without a class; U20/U21 are
   `nachwuchs`, U22 and older adults.
+- A subscription delivers what the view shows, or says that it does not.
+  The feeds are a set (`site/state.js`: `feedVariants`): a scope (`alle`,
+  `sport-<id>`, `verein-<id>`) × an age (every age, `_ohne-jugend`,
+  `_jugend`, `_jugend-<class>`) × a cut (everything, `_spiele`,
+  `_heimspiele`, `_ohne-auswaerts`) — `alle_ohne-jugend_heimspiele.ics` is
+  the opening view. `_` parts the name because no id holds one. The pipeline
+  and the page share `feedFile` (the name), `feedEvents` (the dates:
+  `applyFilters` on the variant's state, past dates of the window included)
+  and `feedExists`: the plain feeds (`alle.ics`, `sport-…`, `verein-…`) are
+  always written and keep every date, youth and away games included — their
+  addresses are subscribed to —, a variant only while it holds a date, and
+  the page offers a variant under the same test, so no link leads to a
+  missing file. A state outside the set (a search, two sports or classes,
+  trainings alone, away games alone, a club with a sport) gets the nearest
+  broader published feed, a hint naming the filters it does not follow
+  (`pageOnly`) and the one-off download of exactly the dates shown; the time
+  range is never a feed's (it rolls on, the hint says so). An event has the
+  same UID and body in every variant. Measured 2026-11-30: 475 files,
+  11.4 MB (52 plain ones, 1.6 MB, before); at most 2288 names. The smoke
+  gate holds a fetched `site/data/ics` to exactly that set and each file to
+  its view's event ids.
+- „Auch in Bonn“ (`alsoInBonn`, the `#also` strip under the table view's
+  list): the next upcoming date of each sport the list does not hold, the
+  sport with the fewest upcoming dates first, at most `ALSO_MAX` (6) — the
+  league sports never fill it. It follows the age filter only (kind, side
+  and range are what hides those sports); no cancelled date, no
+  „sonstiges“, no date twice; no strip while a sport, a club or a search is
+  chosen, nor when nothing is missing. An entry is a link to the sport's
+  dates with kind, side and range lifted; the strip goes with the click, so
+  the count takes the focus. It stands below the list and so never moves a
+  row.
 - A club's whole calendar is always one click away: every club link
   (directory, table, calendar, map panel) opens it unfiltered
   (`art=alle&ort=alle&alter=alle&zeit=alle`, no sport or search), and an empty view —

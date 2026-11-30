@@ -183,20 +183,170 @@ export function ageCounts(events, state, ctx, opts = {}) {
   return counts;
 }
 
-/** The published feed that matches the filter best: one club, one sport, or everything. */
-export function subscription(state, ctx) {
-  // A feed carries every date of its club or sport; search, kind, home/away, age and time range only narrow the page.
-  const narrowed = Boolean(state.q) || state.art.length > 0 || state.ort !== 'alle' || state.alter !== 'alle' || (state.ansicht === 'tabelle' && state.zeit !== 'alle');
+/** How many sports „Auch in Bonn“ names at most. */
+export const ALSO_MAX = 6;
+
+/**
+ * „Auch in Bonn“: the sports without a date among `shown` (the list on the
+ * page), each with its next upcoming date — the rarest first (fewest upcoming
+ * dates, then by name), at most ALSO_MAX, so the league sports with their
+ * hundreds of dates never fill it. It follows the age filter and nothing
+ * else: kind, side and time range are what hides these sports. No cancelled
+ * date, no „sonstiges“, no date twice; nothing at all while a sport, a club
+ * or a search is chosen. → [{ sport, event, count }]
+ */
+export function alsoInBonn(events, state, ctx, shown) {
+  if (state.sport.length || state.verein || state.q) return [];
+  const have = new Set(shown.flatMap((e) => e.sports));
+  const wide = { ...defaultState(), art: [], ort: 'alle', zeit: 'alle', alter: state.alter, klasse: state.klasse };
+  const bySport = new Map();
+  for (const e of applyFilters(events, wide, ctx)) {
+    if (e.status === 'cancelled') continue;
+    for (const s of e.sports) {
+      if (s === 'sonstiges' || have.has(s) || !ctx.sportsById.has(s)) continue;
+      if (!bySport.has(s)) bySport.set(s, []);
+      bySport.get(s).push(e);
+    }
+  }
+  const label = (s) => ctx.sportsById.get(s).label;
+  const rarest = [...bySport].sort((a, b) => a[1].length - b[1].length || label(a[0]).localeCompare(label(b[0]), 'de'));
+  const used = new Set();
+  const out = [];
+  for (const [sport, list] of rarest) {
+    const event = list.filter((e) => !used.has(e.id)).sort((a, b) => (a.start < b.start ? -1 : a.start > b.start ? 1 : 0))[0];
+    if (!event) continue;
+    used.add(event.id);
+    out.push({ sport, event, count: list.length });
+    if (out.length === ALSO_MAX) break;
+  }
+  return out;
+}
+
+// --- subscription feeds: the set the pipeline writes and the page offers ------
+//
+// A subscription is a file, so only some filter states have one. A variant is
+// { scope: 'alle' | 'sport' | 'verein', id, age: 'alle' | 'erwachsene' |
+// 'jugend' | <class id>, cut: '' | 'spiele' | 'heimspiele' | 'ohne-auswaerts' };
+// the pipeline writes every variant that holds a date (and the three scopes'
+// plain feeds always — their addresses are older than the variants), the page
+// offers a variant under the same test. Both name the file with feedFile and
+// fill it with feedEvents, so a link never delivers something else than it says.
+
+/** What of the kinds and sides a feed holds: everything, games, home games (the unknown side included), or everything but away games. */
+export const FEED_CUTS = ['', 'spiele', 'heimspiele', 'ohne-auswaerts'];
+/** Whose dates a feed holds: every age, no youth, youth, or one class. */
+export const FEED_AGES = ['alle', 'erwachsene', 'jugend', ...AGE_IDS];
+
+const AGE_BY_ID = new Map(AGES.map((x) => [x.id, x]));
+
+/** The file of a variant. "_" parts the name: no sport or club id holds one. The plain feeds keep the names they always had. */
+export function feedFile(v) {
+  const base = v.scope === 'alle' ? 'alle' : `${v.scope}-${v.id}`;
+  const age = v.age === 'alle' ? '' : v.age === 'erwachsene' ? '_ohne-jugend' : v.age === 'jugend' ? '_jugend' : `_jugend-${v.age}`;
+  return `${base}${age}${v.cut ? `_${v.cut}` : ''}.ics`;
+}
+
+/** The filter state a variant stands for (no search, no time range). */
+export function feedState(v) {
+  const youth = v.age !== 'alle' && v.age !== 'erwachsene';
+  return {
+    ...defaultState(),
+    sport: v.scope === 'sport' ? [v.id] : [],
+    verein: v.scope === 'verein' ? v.id : '',
+    art: v.cut === 'spiele' || v.cut === 'heimspiele' ? ['spiel'] : [],
+    ort: v.cut === 'heimspiele' || v.cut === 'ohne-auswaerts' ? 'heim' : 'alle',
+    alter: youth ? 'jugend' : v.age,
+    klasse: youth && v.age !== 'jugend' ? [v.age] : [],
+    zeit: 'alle',
+  };
+}
+
+const NO_NAMES = { clubsById: new Map(), sportsById: new Map() };
+
+/** The dates of a variant: what the page shows for its state, past dates of the window included. */
+export function feedEvents(events, v) {
+  return applyFilters(events, feedState(v), NO_NAMES, { skipTime: true });
+}
+
+const plain = (v) => v.age === 'alle' && !v.cut;
+
+/** Is the variant published? A plain feed always, any other while it holds a date. */
+export function feedExists(events, v) {
+  return plain(v) || feedEvents(events, v).length > 0;
+}
+
+/** Every variant of the given sports and clubs (ids), plain feeds first; published or not. */
+export function feedVariants(sportIds, clubIds) {
+  const scopes = [{ scope: 'alle', id: '' }, ...sportIds.map((id) => ({ scope: 'sport', id })), ...clubIds.map((id) => ({ scope: 'verein', id }))];
+  const out = scopes.map((s) => ({ ...s, age: 'alle', cut: '' }));
+  for (const s of scopes) for (const age of FEED_AGES) for (const cut of FEED_CUTS) if (age !== 'alle' || cut) out.push({ ...s, age, cut });
+  return out;
+}
+
+const AGE_NAME = (v) => (v.age === 'alle' ? '' : v.age === 'erwachsene' ? 'ohne Jugend' : v.age === 'jugend' ? 'Jugend' : AGE_BY_ID.get(v.age).label);
+const CUT_NAME = { spiele: 'Spiele & Wettkämpfe', heimspiele: 'Heimspiele', 'ohne-auswaerts': 'ohne Auswärtsspiele' };
+
+/** The calendar name inside a feed. ctx = { clubsById, sportsById }. */
+export function feedName(v, ctx) {
+  const rest = [CUT_NAME[v.cut], AGE_NAME(v)].filter(Boolean);
+  if (v.scope === 'verein') return `${ctx.clubsById.get(v.id).name} – ${['Termine', ...rest].join(', ')}`;
+  if (v.scope === 'sport') return `Sport in Bonn – ${[ctx.sportsById.get(v.id).label, ...rest].join(', ')}`;
+  return `Sport in Bonn – ${['alle Termine', ...rest].join(', ')}`;
+}
+
+/** What the page calls a feed. */
+export function feedTitle(v, ctx) {
+  const club = v.scope === 'verein' ? ctx.clubsById.get(v.id).name : null;
+  const sport = v.scope === 'sport' ? ctx.sportsById.get(v.id).label : null;
+  if (plain(v)) return club ? `Alle Termine von ${club}` : sport ? `Alle ${sport}-Termine` : 'Alle Termine aller Vereine';
+  const what = v.cut === 'spiele' ? 'Spiele & Wettkämpfe' : v.cut === 'heimspiele' ? 'Heimspiele' : v.cut ? 'Termine ohne Auswärtsspiele' : 'Termine';
+  const whose = club ? `${what} von ${club}` : sport ? `${sport}: ${what}` : `${what} aller Vereine`;
+  const age = v.age === 'alle' ? '' : v.age === 'erwachsene' ? ' – ohne Jugend' : ` – nur ${AGE_NAME(v)}`;
+  return `${whose}${age}`;
+}
+
+/** The filters a subscription can leave to the page, in the order the page names them. */
+export const PAGE_ONLY = ['Sportart', 'Art', 'Spielort', 'Alter', 'Suche'];
+
+/**
+ * The subscription for a filter state: the variant that holds exactly the
+ * view, else the nearest broader one that is published. `pageOnly` names the
+ * filters the feed does not follow (empty: the feed is the view), `rolling`
+ * says the view is cut to a time range the feed runs past. Without `events`
+ * every variant counts as published.
+ */
+export function subscription(state, ctx, events = null) {
+  const only = new Set();
+  let scope = 'alle';
+  let id = '';
   if (state.verein) {
-    const c = ctx.clubsById.get(state.verein);
-    return { file: `verein-${c.id}.ics`, title: `Alle Termine von ${c.name}`, exact: !state.sport.length && !narrowed };
+    scope = 'verein';
+    id = state.verein;
+    if (state.sport.length) only.add('Sportart');
+  } else if (state.sport.length === 1) {
+    scope = 'sport';
+    id = state.sport[0];
+  } else if (state.sport.length) only.add('Sportart');
+  const games = !state.art.length || state.art.includes('spiel');
+  let cut = '';
+  if (state.art.length === 1 && games) {
+    cut = state.ort === 'heim' ? 'heimspiele' : 'spiele';
+  } else {
+    if (state.art.length) only.add('Art');
+    if (games && state.ort === 'heim') cut = 'ohne-auswaerts';
   }
-  if (state.sport.length === 1) {
-    const s = ctx.sportsById.get(state.sport[0]);
-    return { file: `sport-${s.id}.ics`, title: `Alle ${s.label}-Termine`, exact: !narrowed };
-  }
-  if (!state.sport.length) return { file: 'alle.ics', title: 'Alle Termine aller Vereine', exact: !narrowed };
-  return null;
+  if (games && state.ort === 'auswaerts') only.add('Spielort');
+  let age = state.alter;
+  if (state.alter === 'jugend' && state.klasse.length === 1) age = state.klasse[0];
+  if (state.alter === 'jugend' && state.klasse.length > 1) only.add('Alter');
+  if (state.q) only.add('Suche');
+  const wanted = { scope, id, age, cut };
+  const broader = [wanted, { ...wanted, cut: '' }, { ...wanted, age: AGE_IDS.includes(age) ? 'jugend' : 'alle', cut: '' }, { ...wanted, age: 'alle', cut: '' }];
+  const v = events ? broader.find((x) => feedExists(events, x)) : wanted;
+  if (v.cut !== cut) for (const k of cut === 'spiele' ? ['Art'] : cut === 'heimspiele' ? ['Art', 'Spielort'] : ['Spielort']) only.add(k);
+  if (v.age !== age) only.add('Alter');
+  const pageOnly = PAGE_ONLY.filter((k) => only.has(k));
+  return { file: feedFile(v), title: feedTitle(v, ctx), exact: !pageOnly.length, pageOnly, rolling: state.ansicht === 'tabelle' && state.zeit !== 'alle' };
 }
 
 /** The single address-bar writer; `push` adds a history entry instead of replacing this one. */

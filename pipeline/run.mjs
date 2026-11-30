@@ -1,6 +1,6 @@
 // The ingest run: registry → every enabled source → normalised, merged,
 // deduplicated → site/data/{events,status,clubs,sports,meta}.json and the
-// ICS feeds site/data/ics/{alle,sport-<id>,verein-<id>}.ics.
+// ICS feeds site/data/ics/{alle,sport-<id>,verein-<id>}[_<age>][_<cut>].ics (site/state.js: feedVariants).
 //
 // Window: the 1st of the previous month up to the 1st of the month 13 months
 // ahead (Berlin), so it moves monthly and two runs in one month agree.
@@ -34,6 +34,7 @@ import { mergeRun } from './merge.mjs';
 import { formatEventsJson, formatJson, checkEvent, EVENT_KEYS, OPTIONAL_KEYS, eventKeys, STATES } from './contract.mjs';
 import { addMonths, berlinDate } from './tz.mjs';
 import { serializeFeed } from '../site/ics.js';
+import { feedVariants, feedEvents, feedFile, feedName } from '../site/state.js';
 
 export const DEFAULT_OUT = fileURLToPath(new URL('../site/data/', import.meta.url));
 export const MAX_PARALLEL = 4;
@@ -405,13 +406,14 @@ async function writeOutputs({ outDir, registry, window, events, status, now, bui
 
   const labels = Object.fromEntries(registry.sports.map((s) => [s.id, s.label]));
   const clubNames = Object.fromEntries(registry.clubs.map((c) => [c.id, c.name]));
-  const feed = (name, list) => serializeFeed(list, { name, windowFrom: window.from, labels, clubNames });
-  await writeFile(join(icsDir, 'alle.ics'), feed('Sport in Bonn – alle Termine', events));
-  for (const s of registry.sports) {
-    await writeFile(join(icsDir, `sport-${s.id}.ics`), feed(`Sport in Bonn – ${s.label}`, events.filter((e) => e.sports.includes(s.id))));
-  }
-  for (const c of registry.clubs) {
-    await writeFile(join(icsDir, `verein-${c.id}.ics`), feed(`${c.name} – Termine`, events.filter((e) => e.club === c.id)));
+  // The plain feed of everything, of each sport and of each club is always written (its address is public
+  // for good); a variant — an age, a cut of kinds and sides — only while it holds a date. The page offers a
+  // variant under the same test (feedExists), so it never links a file that is not there.
+  const names = { sportsById: new Map(registry.sports.map((s) => [s.id, s])), clubsById: new Map(registry.clubs.map((c) => [c.id, c])) };
+  for (const v of feedVariants(registry.sports.map((s) => s.id), registry.clubs.map((c) => c.id))) {
+    const list = feedEvents(events, v);
+    if (!list.length && (v.age !== 'alle' || v.cut)) continue;
+    await writeFile(join(icsDir, feedFile(v)), serializeFeed(list, { name: feedName(v, names), windowFrom: window.from, labels, clubNames }));
   }
 }
 

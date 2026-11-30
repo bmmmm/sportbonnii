@@ -29,8 +29,13 @@ view, once it is opened.
   shared as a link. The choices of sport, kind, home/away, age and range are
   also kept in the visitor's browser (nothing leaves the device), so a
   bare address opens on them the next time.
-- **Subscribe** to all dates, one sport or one club as an `.ics` feed, or
-  download the current filter as a file.
+- **Subscribe** as an `.ics` feed to what the filter shows: everything, one
+  sport or one club, with or without the youth teams (or one class alone),
+  all dates, games or home games. A filter no feed exists for (a search,
+  several sports) gets the nearest broader feed and says so; the dates
+  shown can always be downloaded as a file.
+- **Auch in Bonn**: under the list, the next date of each sport the current
+  selection does not show — the rarest sports first.
 - **Suggest a club** through the issue form *Verein hinzufügen*; a workflow
   checks the calendar link and opens a pull request with the registry entry.
 

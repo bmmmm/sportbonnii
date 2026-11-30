@@ -244,10 +244,10 @@ test('search: a class is found by its letter, its number and the neighbouring nu
   assert.deepEqual(applyFilters(events, every({ alter: 'erwachsene', q: 'B-Jugend' }), ctx), [], 'the search does not lift the filter');
 });
 
-test('subscription: the feeds carry every age, so an age filter narrows the page only', () => {
-  assert.equal(subscription(every({}), ctx).exact, true);
-  assert.equal(subscription(every({ alter: 'erwachsene' }), ctx).exact, false);
-  assert.equal(subscription(every({ alter: 'jugend' }), ctx).exact, false);
+test('subscription: an age has its own feed, the plain feeds keep every age', () => {
+  assert.deepEqual([subscription(every({}), ctx, events).file, subscription(every({}), ctx, events).exact], ['alle.ics', true]);
+  assert.deepEqual([subscription(every({ alter: 'erwachsene' }), ctx, events).file, subscription(every({ alter: 'erwachsene' }), ctx, events).exact], ['alle_ohne-jugend.ics', true]);
+  assert.deepEqual([subscription(every({ alter: 'jugend' }), ctx, events).file, subscription(every({ alter: 'jugend' }), ctx, events).exact], ['alle_jugend.ics', true]);
 });
 
 test('feed: a youth date is filed under „Jugend“ and its classes', () => {

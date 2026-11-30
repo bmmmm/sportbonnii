@@ -2,9 +2,9 @@
 // in the address hash by state.js; the visitor's filter choices also in store.js),
 // renders the views. DOM via createElement / textContent only.
 import { loadData } from './data.js';
-import { parseHash, formatHash, writeAddress, applyFilters, chipCounts, kindCounts, ageCounts, defaultState, fold, subscription, clipQuery, isAnchor } from './state.js';
+import { parseHash, formatHash, writeAddress, applyFilters, chipCounts, kindCounts, ageCounts, defaultState, fold, subscription, alsoInBonn, clipQuery, isAnchor } from './state.js';
 import { loadChoices, remember } from './store.js';
-import { berlinToday, formatCheckedAt, monthOf, addDays, formatMonth } from './dates.js';
+import { berlinToday, formatCheckedAt, monthOf, addDays, formatMonth, formatShortDate } from './dates.js';
 import { renderTable, extendTable, setDetail, focusRow, el, PAGE } from './table.js';
 import { renderCalendar, eventsInMonth } from './calendar.js';
 import { renderClubs } from './clubs.js';
@@ -284,6 +284,7 @@ function render() {
   else if (state.ansicht === 'vereine') renderClubsView();
   else if (state.ansicht === 'karte') renderMap();
   else renderTableView();
+  renderAlso();
   renderActions();
 }
 
@@ -303,16 +304,19 @@ function renderActions() {
   const n = listed.length;
   $('download').disabled = n === 0;
   $('download').setAttribute('aria-label', `${n} angezeigte ${n === 1 ? 'Termin' : 'Termine'} als .ics herunterladen`);
-  const sub = subscription(state, ctx);
+  const sub = subscription(state, ctx, data.events);
   const details = $('subscribe');
   details.hidden = !sub;
   if (!sub) { details.open = false; return; }
   $('sub-title').textContent = sub.title;
   $('sub-webcal').href = feedUrl(sub.file, 'webcal');
   $('sub-url').value = feedUrl(sub.file);
+  // Never a link that silently delivers something else than the view: a feed that is broader says in what,
+  // and names the download as the way to exactly the dates shown.
+  const only = sub.pageOnly;
   $('sub-hint').textContent = sub.exact
-    ? 'Das Abo enthält genau diese Auswahl, auch künftige Termine.'
-    : `Das Abo enthält ${sub.title[0].toLowerCase()}${sub.title.slice(1)} – ${sub.file.startsWith('verein-') && state.sport.length ? 'Sportart, ' : ''}Art, Spielort, Alter, Suche und Zeitraum gelten nur hier auf der Seite.`;
+    ? (sub.rolling ? 'Das Abo enthält genau diese Auswahl – fortlaufend, nicht nur den gewählten Zeitraum.' : 'Das Abo enthält genau diese Auswahl, auch künftige Termine.')
+    : `Für genau diese Auswahl gibt es kein Abo. Dieses enthält mehr: ${only.length > 1 ? `${only.slice(0, -1).join(', ')} und ${only.at(-1)} gelten` : `${only[0]} gilt`} nur hier auf der Seite. Genau die angezeigten Termine gibt es einmalig als Datei („.ics“).`;
 }
 
 // The side filter in a file name: "Heimspiele" for games only, "ohne Auswärtsspiele" when the file holds more.
@@ -387,6 +391,38 @@ function renderClubsView() {
     onShowClub(id) { showUnfiltered(id); },
   });
   renderResult(shown, '', ['Verein', 'Vereine']);
+}
+
+/**
+ * „Auch in Bonn“ under the list: the next date of each sport the list does not hold, the rarest first.
+ * It stands below the table, so it never moves a row; an entry opens the sport's dates of every kind.
+ */
+function renderAlso() {
+  const box = $('also');
+  const found = state.ansicht === 'tabelle' ? alsoInBonn(data.events, state, ctx, listed) : [];
+  box.hidden = found.length === 0;
+  if (box.hidden) { $('also-list').replaceChildren(); return; }
+  const refYear = Number(ctx.today.slice(0, 4));
+  $('also-list').replaceChildren(...found.map(({ sport, event }) => {
+    const s = ctx.sportsById.get(sport);
+    const patch = { sport: [sport], art: [], ort: 'alle', zeit: 'alle' };
+    const li = el('li', 'also-entry');
+    const a = el('a', 'also-item');
+    a.href = formatHash({ ...state, ...patch }) || '#';
+    a.dataset.sport = sport;
+    a.style.setProperty('--sport', s.colour ?? '#787878');
+    const club = event.club ? ctx.clubsById.get(event.club)?.name : null;
+    a.append(el('span', 'also-sport', s.label), el('span', 'also-name', event.title), el('span', 'also-meta', [formatShortDate(event.start.slice(0, 10), refYear), club].filter(Boolean).join(' · ')));
+    a.addEventListener('click', (ev) => {
+      if (ev.button || ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey) return;
+      ev.preventDefault();
+      update(patch);
+      // The strip goes with the click (a sport is chosen now): the count that heads the sport's dates takes the focus.
+      $('result').focus();
+    });
+    li.append(a);
+    return li;
+  }));
 }
 
 function renderTableView() {

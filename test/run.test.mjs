@@ -14,6 +14,7 @@ import { loadRegistry } from '../pipeline/registry.mjs';
 import { buildContext } from '../pipeline/model.mjs';
 import { canonicalJson } from '../pipeline/registry.mjs';
 import { checkSiteData } from '../pipeline/contract.mjs';
+import { feedVariants, feedExists, feedEvents, feedFile } from '../site/state.js';
 
 const fixture = (p) => readFile(new URL(`./fixtures/${p}`, import.meta.url), 'utf8');
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
@@ -79,6 +80,29 @@ test('a run writes contract-conform data and every feed', async () => {
   assert.match(res.summary, /\| rc-test\/kalender \| ok \| \d+ \| new \|/);
   assert.equal(JSON.parse(files['meta.json']).checkedAt, NOW.toISOString());
   assert.deepEqual(JSON.parse(files['meta.json']), { checkedAt: NOW.toISOString(), sourcesOk: 2, sourcesTotal: 2 });
+});
+
+test('a run writes exactly the feeds the page offers: every plain one, a variant only while it holds a date', async () => {
+  const table = { 'https://rc.example/k.ics': await fixture('ical/edge-cases.ics'), 'https://other.example/z.ics': await fixture('ical/vtimezone.ics') };
+  const outs = [];
+  for (let i = 0; i < 2; i++) {
+    const out = await mkdtemp(join(tmpdir(), 'sb-out-'));
+    await run(opts(out, await tempRegistry(REG), servingFetch(table)));
+    outs.push(await readOut(out));
+  }
+  const [files, again] = outs;
+  const ids = (n, key) => JSON.parse(files[n])[key].map((x) => x.id);
+  const { events } = JSON.parse(files['events.json']);
+  const want = feedVariants(ids('sports.json', 'sports'), ids('clubs.json', 'clubs')).filter((v) => feedExists(events, v));
+  assert.deepEqual(Object.keys(files).filter((n) => n.startsWith('ics/')).sort(), want.map((v) => `ics/${feedFile(v)}`).sort());
+  assert.ok(want.some((v) => v.cut) && want.some((v) => v.age === 'erwachsene'), 'variants beyond the plain feeds');
+  for (const v of want) {
+    const uids = (files[`ics/${feedFile(v)}`].match(/^UID:[0-9a-f]{16}/gm) ?? []).map((l) => l.slice(4)).sort();
+    assert.deepEqual(uids, feedEvents(events, v).map((e) => e.id).sort(), feedFile(v));
+  }
+  const { 'meta.json': m1, ...first } = files;
+  const { 'meta.json': m2, ...second } = again;
+  assert.deepEqual(first, second, 'the same bytes on a second run');
 });
 
 test('two runs on unchanged sources are byte-identical, whatever order the sources answer in', async () => {
