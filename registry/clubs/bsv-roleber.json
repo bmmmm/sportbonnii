@@ -38,17 +38,15 @@
       "url": "https://www.basketball-bund.net/servlet/KalenderDienst?typ=2&liga_id=54579&ms_liga_id=451261&spt=-1"
     },
     {
-      "fallback": "2026-11-30",
       "id": "spiele-tischtennis",
       "kind": "spiel",
-      "note": "myTischtennis calendar export (its webcal button), Erwachsene I+II; at most 2 teamIds per URL, the ids change each season (click-TT has no ICS)",
-      "reviewAfter": "2027-06-01",
+      "note": "click-TT (WTTV): the club's page of matches, every team; the club id is the portal's own (club search), not the federation's club number. uid start-title keeps the ids the mytischtennis export gave",
       "sports": [
         "tischtennis"
       ],
-      "type": "ical",
+      "type": "clicktt",
       "uid": "start-title",
-      "url": "https://www.mytischtennis.de/community/exportICSCalendar?teamIds=3105822,3108025"
+      "url": "https://wttv.click-tt.de/cgi-bin/WebObjects/nuLigaTTDE.woa/wa/clubMeetings?club=7875"
     }
   ],
   "sports": [

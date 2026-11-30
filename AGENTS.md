@@ -55,7 +55,7 @@ store index — run installs unsandboxed.
   No pattern may span a page or a description (`<meta[^>]+…` is quadratic on
   unclosed tags); `detect.mjs`, `rss`, `jsonld` and `ical` read tags through
   them.
-- `pipeline/adapters/{ical,tec,gancio,jsonld,rss,dav,amphicms}.mjs` + `index.mjs` —
+- `pipeline/adapters/{ical,tec,gancio,jsonld,rss,dav,amphicms,clicktt}.mjs` + `index.mjs` —
   `fetchEvents(source, ctx) → { events, warnings, partial? }` with raw events
   (`startMs`/`endMs` UTC or `startDate`/`endDate` for all-day), plus
   `CONDITIONAL` (true only when one request stands for the source). A v2
@@ -66,6 +66,13 @@ store index — run installs unsandboxed.
   (ssfbonn.de); its ids change per request, so the uid is start + title;
   the place is a description line, `params.page` every event's link, and a
   multi-day timed range with daily hours becomes an all-day range.
+  `clicktt` reads a table-tennis club's matches from its federation's portal
+  (click-TT / nuLiga, `…/clubMeetings?club=<id>`): the search form as a GET
+  with the window as von/bis, every team in one table whose columns are
+  found by their headings (a cup match adds one); the title is
+  „Heim vs Gast (Liga)", the uid start + title, a match lasts `MATCH_MS`. A
+  home match takes its place from the club's page (a second request, only
+  when there is one); an away match has none.
   `ical` takes an event's link from an HTML description when the feed gives
   none, unwrapping Google's redirect (`google.com/url?q=`). `tec` follows
   `next_rest_url` on the source's site, with or without `www.`.
@@ -242,16 +249,17 @@ store index — run installs unsandboxed.
   the source serves (not a GitHub runner; a daily scheduled task on the
   maintainer's machine does it). The day beside the source is the day of
   the last refresh that reached the source, whether or not a date had moved.
-  Live 2026-11-30: mytischtennis.de answers the Pages runner with 429 on
-  every run since 2026-11-04 and any other address at once — the two
-  `spiele-tischtennis` sources keep a copy. The feed issues new UIDs and
-  stamps per request; a refresh compares the dates without them, and the
-  dates' ids do not depend on them (`uid: start-title`).
+  No source names a copy today: mytischtennis.de, the reason for them,
+  answered the Pages runner with 429 from 2026-11-04 and on 2026-11-30 the
+  refreshing machine too (a verification page after a dozen requests), so
+  the two `spiele-tischtennis` sources read click-TT instead. A feed that
+  issues new UIDs and stamps per request is compared without them.
 - An event's id (`sha256(source, uid, recurrenceId)`) must survive a
   re-fetch: `changed` and the UIDs of our own feeds are made from it. A feed
   whose UIDs do not last gets `uid` in the registry (live 2026-11-30: FuPa
-  issues new ones with every refresh of its cache → `link`, mytischtennis
-  with every request → `start-title`). Setting or changing `uid` moves the
+  issues new ones with every refresh of its cache → `link`; click-TT names
+  none → `start-title`, with the title in the form mytischtennis gave it, so
+  the ids outlived the change of source). Setting or changing `uid` moves the
   source's ids once.
 - Times in events.json are Europe/Berlin wall clock with offset; all-day
   events are dates with an exclusive end. The page slices strings and never

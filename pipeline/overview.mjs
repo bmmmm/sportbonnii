@@ -9,7 +9,7 @@
 // output depends on the registry alone.
 import { osmUrl } from '../site/venue.js';
 
-const SOURCE_LABELS = { ical: 'iCal', tec: 'TEC', gancio: 'Gancio', jsonld: 'schema.org', rss: 'RSS', dav: 'DAV-Termine', amphicms: 'Vereinskalender' };
+const SOURCE_LABELS = { ical: 'iCal', tec: 'TEC', gancio: 'Gancio', jsonld: 'schema.org', rss: 'RSS', dav: 'DAV-Termine', amphicms: 'Vereinskalender', clicktt: 'click-TT' };
 const USE_PREFIX = { spiel: 'Spiele: ', training: 'Training: ' };
 const NONE = '–';
 const SHOWN_VENUES = 3; // the cell stays short; the rest is counted

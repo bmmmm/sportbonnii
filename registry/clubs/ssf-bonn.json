@@ -24,17 +24,15 @@
       "url": "https://www.ssfbonn.de/ajax-cms?moduleId=148&request=loadSpecialCalendarSource&loadBy=calendar&calendarId=37"
     },
     {
-      "fallback": "2026-11-30",
       "id": "spiele-tischtennis",
       "kind": "spiel",
-      "note": "myTischtennis calendar export (its webcal button), Erwachsene I+II; team ids from /api/ttr/teams?clubNumber=22106&organization=WTTV — at most 2 per URL, they change each season",
-      "reviewAfter": "2027-06-01",
+      "note": "click-TT (WTTV): the club's page of matches, every team; the club id is the portal's own (club search), not the federation's club number. uid start-title keeps the ids the mytischtennis export gave",
       "sports": [
         "tischtennis"
       ],
-      "type": "ical",
+      "type": "clicktt",
       "uid": "start-title",
-      "url": "https://www.mytischtennis.de/community/exportICSCalendar?teamIds=3105722,3105272"
+      "url": "https://wttv.click-tt.de/cgi-bin/WebObjects/nuLigaTTDE.woa/wa/clubMeetings?club=7425"
     },
     {
       "id": "spiele-floorball-herren",

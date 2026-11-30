@@ -18,7 +18,7 @@ Abteilungen stehen beim Verein, nie als eigener Eintrag. Neuer Verein? Erst hier
 | **Bonner SC**<br>`bonner-sc` | Fußball | Bonn | [Sportpark Nord](https://www.openstreetmap.org/way/49707892) | iCal ×2 | [bonner-sc.de](https://www.bonner-sc.de/) |
 | **Bonner THV**<br>`bonner-thv` | Hockey, Tennis | Bonn | [BTHV-Anlage](https://www.openstreetmap.org/way/128941575) | TEC | [bthv.de](https://www.bthv.de/) |
 | **Bonnsai**<br>`bonnsai` | Frisbeesport | Bonn | Training: [BTHV-Anlage (Naturrasen)](https://www.openstreetmap.org/way/128941575)<br>Training: [Franz-Elbern-Stadion](https://www.openstreetmap.org/relation/1460995) | – | [bonnsai.org](https://www.bonnsai.org/) |
-| **BSV Roleber**<br>`bsv-roleber` | Fußball, Basketball, Tischtennis, Turnen & Gymnastik | Beuel | [Sportplatz Roleber](https://www.openstreetmap.org/way/50752096) | TEC, iCal ×3 | [bsvroleber.de](https://bsvroleber.de/) |
+| **BSV Roleber**<br>`bsv-roleber` | Fußball, Basketball, Tischtennis, Turnen & Gymnastik | Beuel | [Sportplatz Roleber](https://www.openstreetmap.org/way/50752096) | TEC, iCal ×2, click-TT | [bsvroleber.de](https://bsvroleber.de/) |
 | **Bonner Turnverein 1860**<br>`btv-1860` | Volleyball, Turnen & Gymnastik | Bonn | Training: [Turnhalle Münsterschule](https://www.openstreetmap.org/way/106549267) | TEC | [btv1860.de](https://www.btv1860.de/) |
 | **Blau-Weiss Bonn Kanu**<br>`bwb-kanu` | Kanu | Bonn | [Bootshaus](https://www.openstreetmap.org/?mlat=50.76212&mlon=7.08222#map=18/50.76212/7.08222) | – | [bwb-kanu.de](https://bwb-kanu.de/) |
 | **DAV Sektion Bonn**<br>`dav-bonn` | Klettern | – | – | DAV-Termine | [dav-bonn.de](https://dav-bonn.de/) |
@@ -30,7 +30,7 @@ Abteilungen stehen beim Verein, nie als eigener Eintrag. Neuer Verein? Erst hier
 | **Rugby Club Bonn-Rhein-Sieg**<br>`rc-bonn-rhein-sieg` | Rugby | Bad Godesberg | [Rugbyplatz Rheinaue](https://www.openstreetmap.org/way/123977272) | iCal | [rcbrs.de](https://rcbrs.de/) |
 | **Rheinos Bonn**<br>`rheinos-bonn` | Quadball | Bonn | Training: [BTHV-Anlage](https://www.openstreetmap.org/way/128941575) | iCal | [rheinos-bonn.de](https://rheinos-bonn.de/) |
 | **Segel-Club Bonn**<br>`segel-club-bonn` | Sonstiges | – | – | – | [segel-club-bonn.de](https://www.segel-club-bonn.de/) |
-| **SSF Bonn**<br>`ssf-bonn` | Volleyball, Floorball, Tischtennis, Schwimmen, Triathlon, Leichtathletik & Laufen, Kampfsport | Bonn | [Sportpark Nord](https://www.openstreetmap.org/way/49707892)<br>Spiele: [Hardtberghalle](https://www.openstreetmap.org/way/24815531)<br>Spiele: [Alte Jahnschule (Turnhalle)](https://www.openstreetmap.org/?mlat=50.75433&mlon=7.08687#map=18/50.75433/7.08687) | Vereinskalender, iCal ×4 | [ssfbonn.de](https://ssfbonn.de/) |
+| **SSF Bonn**<br>`ssf-bonn` | Volleyball, Floorball, Tischtennis, Schwimmen, Triathlon, Leichtathletik & Laufen, Kampfsport | Bonn | [Sportpark Nord](https://www.openstreetmap.org/way/49707892)<br>Spiele: [Hardtberghalle](https://www.openstreetmap.org/way/24815531)<br>Spiele: [Alte Jahnschule (Turnhalle)](https://www.openstreetmap.org/?mlat=50.75433&mlon=7.08687#map=18/50.75433/7.08687) | Vereinskalender, click-TT, iCal ×3 | [ssfbonn.de](https://ssfbonn.de/) |
 | **Telekom Baskets Bonn**<br>`telekom-baskets-bonn` | Basketball | Hardtberg | Spiele: [Telekom Dome](https://www.openstreetmap.org/way/1273941076) | iCal | [telekom-baskets-bonn.de](https://www.telekom-baskets-bonn.de/) |
 
 ## Plattformen

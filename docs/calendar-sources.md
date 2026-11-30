@@ -45,8 +45,9 @@ loads it; robots.txt applies to discovery only (AGENTS.md, `net.mjs`).
 
 ## Season checks
 
-FuPa season slugs, DBB league ids, myTischtennis team ids and the Floorball
-league ids carry `reviewAfter`. Review the selected teams and competitions,
+FuPa season slugs, DBB league ids and the Floorball league ids carry
+`reviewAfter`. A click-TT schedule needs none: it is read by club, and the
+portal lists whatever teams the season has. Review the selected teams and competitions,
 verify the replacement feed with `pnpm run test:live`, then update that date
 alongside the URL. End-of-schedule and empty-delivery warnings are advisory;
 off-season calendars can legitimately have no future games. `expectEmpty`
@@ -54,21 +55,24 @@ suppresses those warnings only when that emptiness is intentional.
 
 ## Fallback copies
 
-mytischtennis.de refuses the address the site is built from (HTTP 429 on
-every run since 2026-11-04) and serves any other at once. Its two schedules
-therefore keep a copy in `registry/fallback/`; the build reads it only when
-the source fails and names the copy's day in the club directory. A daily
-scheduled task refreshes them from a machine the source serves; by hand, in
-a clean checkout of main:
+An iCal source whose server refuses the address the site is built from, and
+serves others, can keep a copy in `registry/fallback/`; the build reads it
+only when the source fails and names the copy's day in the club directory.
+`pnpm run fallback <owner>/<source>` takes the first copy; in a clean
+checkout of main, from a machine the source serves,
 
 ```sh
 scripts/refresh-fallback.sh
 ```
 
-Each day's first run commits and pushes: the day the copy was confirmed,
+refreshes every copy and commits and pushes: the day the copy was confirmed,
 and the copy itself only when a date changed.
 
-A new team id means a new first copy: `pnpm run fallback <owner>/<source>`.
+No source uses one today. mytischtennis.de was the case (HTTP 429 for the
+build on every run since 2026-11-04) until, on 2026-11-30, it sent the
+refreshing machine to a verification page as well. The two table-tennis
+schedules are now read where they are made: click-TT, the federation's
+portal, which answers the build.
 
 Warnings live in `meta.json`, not in `status.json`: advancing the clock
 must not change an otherwise unchanged source's validators or content date.

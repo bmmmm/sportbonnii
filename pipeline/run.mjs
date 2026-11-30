@@ -299,7 +299,7 @@ export async function run(opts = {}) {
         return;
       }
       const blocked = e instanceof NetError && e.kind === 'blocked';
-      // A source that does not answer this runner (live 2026-11: mytischtennis.de refuses GitHub's addresses with 429)
+      // A source that does not answer this runner (live 2026-11: mytischtennis.de refused GitHub's addresses with 429)
       // is read from its copy in the registry. The copy is the answer of another day, so the run says so (health.mjs).
       r = null;
       if (!blocked && adapter && source.fallback) {
