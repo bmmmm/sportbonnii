@@ -8,12 +8,12 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
-import { run, normalizeAll } from '../pipeline/run.mjs';
+import { run, normalizeAll, acceptPrevious } from '../pipeline/run.mjs';
 import { firstPageUrl } from '../pipeline/adapters/tec.mjs';
 import { loadRegistry } from '../pipeline/registry.mjs';
 import { buildContext } from '../pipeline/model.mjs';
 import { canonicalJson } from '../pipeline/registry.mjs';
-import { checkSiteData } from '../pipeline/contract.mjs';
+import { checkSiteData, checkEvent, knownEvent } from '../pipeline/contract.mjs';
 import { feedVariants, feedOffered, feedEvents, feedFile } from '../site/state.js';
 
 const fixture = (p) => readFile(new URL(`./fixtures/${p}`, import.meta.url), 'utf8');
@@ -268,6 +268,53 @@ test('a kept title with feed furniture comes out tidy under another build, and t
   const kept = await run({ ...opts(out, reg, servingFetch(broken)), build: 'ghi789', now: new Date('2026-10-16T10:00:00Z') });
   assert.equal(kept.status['rc-test/kalender'].state, 'error');
   assert.deepEqual(kept.events, first.events);
+});
+
+test('a previous state from a later build is kept: an event\'s unknown keys are dropped, and that is no news', async () => {
+  const reg = await tempRegistry(REG);
+  const good = { 'https://rc.example/k.ics': await fixture('ical/edge-cases.ics'), 'https://other.example/z.ics': await fixture('ical/vtimezone.ics') };
+  const broken = { ...good, 'https://rc.example/k.ics': new Error('connect ECONNREFUSED') };
+  const read = async (dir) => Object.fromEntries(await Promise.all(['events.json', 'status.json', 'clubs.json', 'sports.json', 'meta.json'].map(async (n) => [n, await readFile(join(dir, n), 'utf8')])));
+  // A later build wrote a key this one does not know after the others, on some events of each source.
+  const later = async (dir) => {
+    const doc = JSON.parse(await readFile(join(dir, 'events.json'), 'utf8'));
+    let marked = 0;
+    for (const [i, e] of doc.events.entries()) if (i % 2 === 0) { e.foo = { any: ['thing', i] }; marked++; }
+    assert.ok(marked > 1 && marked < doc.events.length && doc.events.some((e) => e.foo && e.source === 'rc-test/kalender'));
+    await writeFile(join(dir, 'events.json'), JSON.stringify(doc));
+    return doc;
+  };
+  for (const [build, next] of [['abc123', 'def456'], ['abc123', 'abc123'], [null, null]]) {
+    const out = await mkdtemp(join(tmpdir(), 'sb-later-'));
+    const first = await run({ ...opts(out, reg, servingFetch(good)), build });
+    const doc = await later(out);
+    assert.ok(checkEvent(doc.events[0]).some((m) => /keys must be exactly/.test(m)), 'what this build writes stays as strict: the key is no part of the contract');
+    assert.ok(acceptPrevious(doc, first.status).events.every((e) => !('foo' in e)), 'read as previous state it is accepted, without the key');
+    // The sources answer as before: the state is the one the run starts from, nothing is new.
+    const answered = await run({ ...opts(out, reg, servingFetch(good)), build: next, now: new Date('2026-10-15T10:00:00Z') });
+    assert.match(answered.summary, new RegExp(`^previous state: ${first.events.length} events from local$`, 'm'), `build ${build} → ${next}`);
+    assert.deepEqual(answered.events, first.events);
+    assert.deepEqual(answered.status, first.status, '`changed` does not move for a dropped key');
+    assert.match(answered.summary, /\| rc-test\/kalender \| ok \| \d+ \| ±0 \| unchanged \|/);
+    // A source fails: its dates are kept — without the key, in the form the contract wants.
+    await later(out);
+    const kept = await run({ ...opts(out, reg, servingFetch(broken)), build: next, now: new Date('2026-10-16T10:00:00Z') });
+    assert.equal(kept.status['rc-test/kalender'].state, 'error');
+    assert.equal(kept.status['rc-test/kalender'].changed, first.status['rc-test/kalender'].changed);
+    assert.deepEqual(kept.events, first.events);
+    const files = await read(out);
+    assert.ok(!files['events.json'].includes('"foo"'));
+    assert.deepEqual(checkSiteData(files), []);
+  }
+  // Only unknown keys go: the known ones keep their values and their order, and a broken event is still refused.
+  const e = JSON.parse((await read(await (async () => { const d = await mkdtemp(join(tmpdir(), 'sb-one-')); await run(opts(d, reg, servingFetch(good))); return d; })()))['events.json']).events[0];
+  assert.equal(knownEvent(e), e, 'an event of this build is handed back as it is');
+  assert.deepEqual(Object.entries(knownEvent({ bar: 1, ...e, foo: 2 })), Object.entries(e));
+  assert.equal(acceptPrevious({ version: 1, events: [{ ...e, foo: 1, title: '' }] }, {}), null, 'an unknown key excuses nothing else');
+  assert.equal(acceptPrevious({ version: 1, events: [{ ...e, age: ['u99'] }] }, {}), null, 'a known key with a value this build does not know is still refused');
+  const { status, ...short } = e;
+  assert.equal(acceptPrevious({ version: 1, events: [{ ...short, foo: 1 }] }, {}), null, 'nor does it stand in for a missing one');
+  assert.ok(status);
 });
 
 test('an invalid registry stops the run', async () => {

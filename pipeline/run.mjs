@@ -31,7 +31,7 @@ import { createNet, NetError } from './net.mjs';
 import { buildContext, normalizeEvent, eventKind, homeGame, titleCancels, tidyTitle, excludedEvent, sourceTiming, ageOf } from './model.mjs';
 import { sourceWarnings } from './health.mjs';
 import { mergeRun } from './merge.mjs';
-import { formatEventsJson, formatJson, checkEvent, EVENT_KEYS, OPTIONAL_KEYS, eventKeys, STATES } from './contract.mjs';
+import { formatEventsJson, formatJson, checkEvent, knownEvent, EVENT_KEYS, OPTIONAL_KEYS, eventKeys, STATES } from './contract.mjs';
 import { addMonths, berlinDate } from './tz.mjs';
 import { serializeFeed } from '../site/ics.js';
 import { feedVariants, feedEvents, feedFile, feedName } from '../site/state.js';
@@ -105,10 +105,12 @@ export function refreshEvent(e, clubsById = new Map()) {
 /**
  * Previous events/status if they pass the shape check, else null. The window
  * and the build (meta.json, optional) decide whether validators may be reused.
+ * An event's keys this build does not know are dropped first (contract.mjs
+ * knownEvent): the state a later build published is kept after a revert.
  */
 export function acceptPrevious(eventsDoc, statusDoc, metaDoc = null, clubsById = new Map()) {
   if (!eventsDoc || eventsDoc.version !== 1 || !Array.isArray(eventsDoc.events)) return null;
-  const events = eventsDoc.events.map((e) => upgradeLegacyEvent(e, clubsById));
+  const events = eventsDoc.events.map((e) => upgradeLegacyEvent(knownEvent(e), clubsById));
   if (events.some((e) => checkEvent(e).length)) return null;
   if (!statusDoc || typeof statusDoc !== 'object' || Array.isArray(statusDoc)) return null;
   for (const s of Object.values(statusDoc)) {

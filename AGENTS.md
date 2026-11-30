@@ -176,7 +176,8 @@ store index — run installs unsandboxed.
   A previous state from another build (or none known) is classified again
   (`refreshEvent`, see Known limits), so kept events follow today's rules.
 - `pipeline/contract.mjs` — the exact text form of `site/data/*.json` and
-  `checkSiteData`; `pipeline/tz.mjs` — Berlin wall clock via Intl;
+  `checkSiteData`, plus `knownEvent` for reading a previous state a later
+  build wrote (see Rollback); `pipeline/tz.mjs` — Berlin wall clock via Intl;
   `pipeline/detect.mjs` — detection ladder + CLI; a leading `webcal://` /
   `webcals://` is read and stored as `https://` (`webcalToHttps`, shared
   with the intake).
@@ -344,8 +345,17 @@ store index — run installs unsandboxed.
   the club's own youth team stands on a side that does not name the club
   loses its class; U20 and older are adults.
   Rollback: a build from before `age` rejects this events.json as previous
-  state (its key check), so a revert starts as a first deploy — every source
-  must answer on that run, a failing one has no dates to keep.
+  state (its key check), so a revert to one of those starts as a first
+  deploy — every source must answer on that run, a failing one has no dates
+  to keep; nothing here can change that for builds already made. From the
+  build that brought `knownEvent` (contract.mjs) on, a revert keeps the
+  state: reading the PREVIOUS state, `acceptPrevious` drops an event's keys
+  the build does not know and accepts the event, the dropped key is no news
+  (`changed` stays) and the kept events are written without it. What a
+  build writes is judged as before — `checkEvent` allows no key it does not
+  name. Not covered: a known key whose value an older build does not know
+  (a new age class, a new kind) still fails that build's check, as does a
+  key that is taken away.
 - A subscription delivers what the view shows, or says that it does not.
   The feeds are a set (`site/state.js`: `feedVariants`): a scope (`alle`,
   `sport-<id>`, `verein-<id>`) × an age (every age, `_ohne-jugend`,
