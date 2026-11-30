@@ -102,7 +102,7 @@ test('the committed copies parse and hold dates', async () => {
   const registry = await loadRegistry();
   const { loadAdapter } = await import('../pipeline/adapters/index.mjs');
   const named = registry.clubs.flatMap((o) => o.sources.filter((s) => s.fallback).map((s) => [o, s]));
-  assert.ok(named.length >= 2, 'the two mytischtennis schedules keep a copy');
+  // None since 2026-11-30 (the mytischtennis schedules moved to click-TT): the check is for the next one.
   for (const [owner, source] of named) {
     const body = await readFile(join(ROOT, 'registry', fallbackPath(owner.id, source.id)), 'utf8');
     const adapter = await loadAdapter(source.type);

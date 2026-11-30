@@ -10,7 +10,8 @@ them. The page opens on matches and competitions at home.
 
 The site is static. A scheduled build reads each club's own published
 calendar (iCalendar, WordPress *The Events Calendar*, Gancio, schema.org
-JSON-LD, RSS, the DAV Bonn activity overview, amphicms calendar pages),
+JSON-LD, RSS, the DAV Bonn activity overview, amphicms calendar pages,
+click-TT match schedules),
 normalises everything into one `events.json` and publishes
 the result to GitHub Pages. There is no server and no database, and the page
 loads nothing from third parties — except the OpenStreetMap tiles of the map

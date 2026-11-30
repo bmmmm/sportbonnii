@@ -2,8 +2,9 @@
 // in which the source does not answer.
 //
 // Why: a server may refuse the build's address and serve everyone else (live
-// 2026-11: mytischtennis.de answers a GitHub runner with 429 on every run and
-// any other address at once). Such a source gets `fallback` in the registry —
+// 2026-11: mytischtennis.de answered a GitHub runner with 429 on every run and
+// any other address at once — until it refused those too; its schedules are
+// read from click-TT now, and no source names a copy). Such a source gets `fallback` in the registry —
 // the day its copy was taken — and the copy under
 // registry/fallback/<owner>/<source>.ics. The run still asks the source first
 // and reads the copy only when that fails (run.mjs), saying so beside the
