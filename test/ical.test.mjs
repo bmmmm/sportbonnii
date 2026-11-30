@@ -91,7 +91,7 @@ test('FREQ=SECONDLY bomb: bounded, flagged partial, plain events survive', () =>
 test('fetchEvents refuses a body that is not iCalendar', async () => {
   const ctx = { window: WINDOW, get: async () => ({ body: '<!doctype html><title>404</title>' }) };
   await assert.rejects(fetchEvents({ url: 'https://example.org/x.ics' }, ctx), /not an iCalendar document/);
-  const ok = { window: WINDOW, get: async (url, opts) => { assert.equal(opts.robots, false, 'subscription feeds skip robots'); return { body: fixture('vtimezone.ics') }; } };
+  const ok = { window: WINDOW, get: async (url, opts) => { assert.equal(opts.robots, false, 'subscription feeds skip robots'); assert.equal(opts.timeoutMs, 45_000, 'a feed may take longer than a page'); return { body: fixture('vtimezone.ics') }; } };
   assert.equal((await fetchEvents({ url: 'https://example.org/x.ics' }, ok)).events.length, 3);
 });
 

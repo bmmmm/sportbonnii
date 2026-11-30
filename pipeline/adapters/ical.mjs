@@ -355,10 +355,16 @@ function ymd(date) {
   return { year, month, day };
 }
 
+/**
+ * A feed gets longer than a page: an export that writes a club's whole history answers at once and then takes
+ * its time (live 2026-11-30: Artemis Bonn, 1.5 MB in 8 to 19 s — past net.mjs' 20 s from a GitHub runner).
+ */
+export const FEED_TIMEOUT_MS = 45_000;
+
 /** Adapter entry point. */
 export async function fetchEvents(source, ctx) {
   // A subscription feed: fetched the way a calendar client does (see net.mjs).
-  const res = await ctx.get(source.url, { accept: 'text/calendar, text/plain;q=0.8, */*;q=0.5', robots: false });
+  const res = await ctx.get(source.url, { accept: 'text/calendar, text/plain;q=0.8, */*;q=0.5', robots: false, timeoutMs: FEED_TIMEOUT_MS });
   const body = res.body.replace(/^\uFEFF/, '');
   if (!/^\s*BEGIN:VCALENDAR/i.test(body)) throw new Error('response is not an iCalendar document (no BEGIN:VCALENDAR)');
   return parseIcal(body, windowMs(ctx.window));
