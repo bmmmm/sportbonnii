@@ -127,4 +127,42 @@ test('descriptions: real HTML is converted, plain text with angle brackets is ke
   assert.equal(linked('https://notgoogle.com/url?q=https://other.example/'), 'https://notgoogle.com/url?q=https://other.example/', 'a host that only ends like it');
   assert.equal(linked('https://google.com.evil.example/url?q=https://other.example/'), 'https://google.com.evil.example/url?q=https://other.example/');
   assert.equal(linked('https://www.google.com/url?q=&amp;url=https://club.example/a'), 'https://club.example/a', 'an empty q is no target');
+  const flood = ics.replace('<a href="https://club.example/anmeldung">Hier anmelden</a>', '<a '.repeat(100_000));
+  assert.equal(parseIcal(flood, windowMs(WINDOW)).events[0].url, null, 'unclosed tags by the thousand are read once');
+});
+
+// --- Zones the feed names but does not (fully) define --------------------------
+
+const cal = (body, zone = '') => `BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:x\r\n${zone}${body}END:VCALENDAR\r\n`;
+const vtz = (tzid, parts = '') => `BEGIN:VTIMEZONE\r\nTZID:${tzid}\r\n${parts}END:VTIMEZONE\r\n`;
+const STANDARD = 'BEGIN:STANDARD\r\nDTSTART:19700101T000000\r\nTZOFFSETFROM:+0100\r\nTZOFFSETTO:+0100\r\nEND:STANDARD\r\n';
+const DAYLIGHT = 'BEGIN:DAYLIGHT\r\nTZOFFSETFROM:+0100\r\nTZOFFSETTO:+0200\r\nDTSTART:19700329T020000\r\nRRULE:FREQ=YEARLY;BYMONTH=3;BYDAY=-1SU\r\nEND:DAYLIGHT\r\n'
+  + 'BEGIN:STANDARD\r\nTZOFFSETFROM:+0200\r\nTZOFFSETTO:+0100\r\nDTSTART:19701025T030000\r\nRRULE:FREQ=YEARLY;BYMONTH=10;BYDAY=-1SU\r\nEND:STANDARD\r\n';
+const single = (tzid) => `BEGIN:VEVENT\r\nUID:one\r\nSUMMARY:Einzeln\r\nDTSTART${tzid}:20260915T190000\r\nEND:VEVENT\r\n`;
+// Four Tuesdays at 19:00; the second is excluded, the third moved — both named in UTC, as Google and Outlook export them.
+const series = (tzid) => `BEGIN:VEVENT\r\nUID:s\r\nSUMMARY:Training\r\nDTSTART${tzid}:20260915T190000\r\nDTEND${tzid}:20260915T203000\r\nRRULE:FREQ=WEEKLY;COUNT=4\r\nEXDATE:20260922T170000Z\r\nEND:VEVENT\r\n`
+  + `BEGIN:VEVENT\r\nUID:s\r\nSUMMARY:Training verlegt\r\nRECURRENCE-ID:20260929T170000Z\r\nDTSTART${tzid}:20260930T180000\r\nDTEND${tzid}:20260930T193000\r\nEND:VEVENT\r\n`;
+const starts = (text) => parseIcal(text, windowMs(WINDOW)).events.map((e) => `${at(e).slice(5, 16)} ${e.title}`).sort();
+
+test('a VTIMEZONE without an observance, or with standard time only, does not move the times', () => {
+  const summer = ['09-15T19:00 Einzeln'];
+  assert.deepEqual(starts(cal(single(';TZID=Europe/Berlin'), vtz('Europe/Berlin'))), summer, 'an empty definition: read as UTC before, 21:00');
+  assert.deepEqual(starts(cal(single(';TZID=Europe/Berlin'), vtz('Europe/Berlin', STANDARD))), summer, 'standard time only: 20:00 before');
+  assert.deepEqual(starts(cal(single(';TZID=Europe/Berlin'), vtz('Europe/Berlin', DAYLIGHT))), summer);
+  const custom = parseIcal(cal(single(';TZID=Vereinszeit'), vtz('Vereinszeit')), windowMs(WINDOW));
+  assert.equal(at(custom.events[0]), '2026-09-15T19:00:00+02:00');
+  assert.match(custom.warnings.join('\n'), /unknown TZID\(s\): Vereinszeit/);
+  // A zone only the feed defines is still the feed's to define.
+  const own = parseIcal(cal(single(';TZID=Vereinszeit'), vtz('Vereinszeit', DAYLIGHT)), windowMs(WINDOW));
+  assert.equal(at(own.events[0]), '2026-09-15T19:00:00+02:00');
+  assert.deepEqual(own.warnings, []);
+});
+
+test('EXDATE and RECURRENCE-ID in UTC apply to a series whose zone the feed does not define', () => {
+  const expected = ['09-15T19:00 Training', '09-30T18:00 Training verlegt', '10-06T19:00 Training'];
+  assert.deepEqual(starts(cal(series(';TZID=Europe/Berlin'))), expected, 'a TZID without VTIMEZONE');
+  assert.deepEqual(starts(cal(series(''))), expected, 'floating');
+  assert.deepEqual(starts(cal(series(';TZID=Europe/Berlin'), vtz('Europe/Berlin'))), expected, 'an empty VTIMEZONE');
+  assert.deepEqual(starts(cal(series(';TZID=Europe/Berlin'), vtz('Europe/Berlin', DAYLIGHT))), expected, 'a defined zone, as before');
+  assert.deepEqual(starts(cal(series(';TZID=W. Europe Standard Time'))), expected, 'a Windows name');
 });

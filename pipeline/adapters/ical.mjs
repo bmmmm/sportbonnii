@@ -3,19 +3,26 @@
 // that file left as TODO:
 //
 //   zone = the TZID on the event's DTSTART.
-//   - The feed defines it (VTIMEZONE) or the time is UTC → ical.js toUnixTime().
-//   - Otherwise the wall clock is converted with that TZID when Intl knows it,
-//     with Europe/Berlin when it does not (floating times, a TZID without
-//     VTIMEZONE such as Google's "Europe/Berlin", Outlook's
-//     "W. Europe Standard Time"), and the feed gets a warning.
+//   - The time is UTC → ical.js toUnixTime().
+//   - Intl knows the TZID → the wall clock is converted with it, whatever the
+//     feed's own VTIMEZONE says (one with a STANDARD part only would put the
+//     whole summer an hour off).
+//   - The feed defines it (a VTIMEZONE with an observance — one without is no
+//     definition and is not registered) → ical.js toUnixTime().
+//   - Otherwise Europe/Berlin (floating times, Outlook's
+//     "W. Europe Standard Time" without VTIMEZONE), and the feed gets a warning.
+//
+// EXDATE and RECURRENCE-ID in UTC beside a wall-clock DTSTART that ical.js
+// reads as floating name no occurrence for it (it compares the wall clocks):
+// `localiseUtcMarks` rewrites them to the series' wall clock first.
 //
 // ical.js resolves an undefined TZID as floating and its toUnixTime() then
 // reads the wall clock as UTC — hours off. Recurring series stay correct
 // across DST because the iterator steps the wall clock and every instance is
 // converted on its own.
 import ICAL from 'ical.js';
-import { createWarningSink, safeHttpUrl, htmlToText } from '../text.mjs';
-import { BERLIN, isKnownZone, zonedToUtc } from '../tz.mjs';
+import { createWarningSink, safeHttpUrl, htmlToText, tagsOf, MAX_MARKUP } from '../text.mjs';
+import { BERLIN, isKnownZone, wallParts, zonedToUtc } from '../tz.mjs';
 import { windowMs } from '../model.mjs';
 
 const MAX_ITERATIONS_PER_SERIES = 100_000;
@@ -36,8 +43,8 @@ function zoneHintOf(comp) {
   const value = prop?.getFirstValue();
   if (!value || value.isDate) return { zone: BERLIN, fallback: false };
   if (value.zone && value.zone.tzid === 'UTC') return { registered: true };
-  if (typeof tzid === 'string' && ICAL.TimezoneService.has(tzid)) return { registered: true };
   if (typeof tzid === 'string' && isKnownZone(tzid)) return { zone: tzid, fallback: false, label: tzid };
+  if (typeof tzid === 'string' && ICAL.TimezoneService.has(tzid)) return { registered: true };
   return { zone: BERLIN, fallback: true, label: typeof tzid === 'string' ? tzid : 'floating' };
 }
 
@@ -47,6 +54,33 @@ function toMs(t, hint) {
   if (t.zone && t.zone.tzid === 'UTC') return t.toUnixTime() * 1000;
   if (hint.registered && t.zone && t.zone.tzid !== 'floating') return t.toUnixTime() * 1000;
   return zonedToUtc({ year: t.year, month: t.month, day: t.day, hour: t.hour, minute: t.minute, second: t.second }, hint.zone ?? BERLIN);
+}
+
+const isUtc = (t) => Boolean(t && !t.isDate && t.zone && t.zone.tzid === 'UTC');
+
+/**
+ * EXDATE and RECURRENCE-ID given in UTC, rewritten to the wall clock of a series whose DTSTART ical.js reads
+ * as floating (no TZID, or one the feed does not define). It matches an exclusion and an override against
+ * the wall clock of the occurrence, so "EXDATE:…T170000Z" beside "DTSTART;TZID=Europe/Berlin:…T190000"
+ * would exclude nothing and the moved date would appear twice.
+ */
+function localiseUtcMarks(vevents) {
+  const startOf = (v) => v.getFirstProperty('dtstart')?.getFirstValue();
+  const floating = (v) => { const s = startOf(v); return Boolean(s && !s.isDate && s.zone?.tzid === 'floating'); };
+  // An override follows its series: the wall clock its RECURRENCE-ID names is the master's.
+  const masters = new Map(vevents.filter((v) => !v.hasProperty('recurrence-id')).map((v) => [String(v.getFirstPropertyValue('uid')), v]));
+  const local = (t, zone) => new ICAL.Time({ ...wallParts(t.toUnixTime() * 1000, zone), isDate: false });
+  for (const v of vevents) {
+    const series = masters.get(String(v.getFirstPropertyValue('uid'))) ?? v;
+    if (!floating(series)) continue;
+    const zone = zoneHintOf(series).zone ?? BERLIN;
+    for (const p of v.getAllProperties('exdate')) {
+      const values = p.getValues();
+      if (values.some(isUtc)) p.setValues(values.map((t) => (isUtc(t) ? local(t, zone) : t)));
+    }
+    const rid = v.getFirstProperty('recurrence-id');
+    if (rid && isUtc(rid.getFirstValue())) rid.setValue(local(rid.getFirstValue(), zone));
+  }
 }
 
 const dateOf = (t) => `${pad(t.year, 4)}-${pad(t.month)}-${pad(t.day)}`;
@@ -73,8 +107,19 @@ export function parseIcal(text, { startMs, endMs }) {
   // Fresh registry per feed, so one feed's VTIMEZONE never leaks into another.
   ICAL.TimezoneService.reset();
   for (const vtz of sub('vtimezone')) {
+    // A VTIMEZONE without an observance defines nothing, yet ical.js would read its times as UTC — and it
+    // finds the definition in the calendar itself, registered or not: such a one is taken out.
+    if (!vtz.getFirstSubcomponent('standard') && !vtz.getFirstSubcomponent('daylight')) {
+      vtz.parent?.removeSubcomponent(vtz);
+      continue;
+    }
     const tz = new ICAL.Timezone(vtz);
     if (tz.tzid) ICAL.TimezoneService.register(tz);
+  }
+  try {
+    localiseUtcMarks(sub('vevent'));
+  } catch (err) {
+    warnings.push(`UTC exclusions kept as given: ${err instanceof Error ? err.message : String(err)}`);
   }
 
   const fallbackZones = new Set();
@@ -267,8 +312,11 @@ function unwrapRedirect(href) {
 
 /** The first link of an HTML description — the event's url when the feed gives none. */
 function htmlLink(raw) {
-  const m = /<a\b[^>]*\bhref\s*=\s*["']([^"']+)["']/i.exec(String(raw));
-  return m ? safeHttpUrl(unwrapRedirect(m[1].replace(/&amp;/g, '&'))) : null;
+  for (const { tag } of tagsOf(String(raw).slice(0, MAX_MARKUP))) {
+    const m = /^<a(?![\w:-])[^>]*\bhref\s*=\s*["']([^"']+)["']/i.exec(tag);
+    if (m) return safeHttpUrl(unwrapRedirect(m[1].replace(/&amp;/g, '&')));
+  }
+  return null;
 }
 
 function toRaw(ev, start, end, recurrenceId, hint) {
