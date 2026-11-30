@@ -31,16 +31,26 @@ store index — run installs unsandboxed.
   `kind`. `registry/README.md`: every field, the fill-in template.
 - `pipeline/registry.mjs` — `readRegistry`, validator, canonical form,
   department guard (`nameKey`, `sameSite`, `departmentConflict`), `--fmt`
-  (zero dependencies: the intake bot skips `pnpm install`).
+  (zero dependencies: the intake bot skips `pnpm install`). Also refused: a
+  name or alias mixing Latin with Cyrillic or Greek letters (`mixedScript`),
+  an alias under three letters, one source URL twice, a `tagMap` sport the
+  club does not have, an `include` text in the `=` form.
 - `pipeline/overview.mjs` → `docs/vereine.md` — the generated club overview;
   a test pins it to the registry.
 - `pipeline/net.mjs` — the only network door: private-address check on every
   redirect hop, robots.txt only for discovery (detect's probes, RSS item
   pages); a registry URL and the API pages derived from it are fetched like
   a browser loads them — `get(url, { robots: false })`,
-  one request per host ≥ 1 s apart, 20 s / 10 MB / 5 redirects. Every answer
+  one request per host ≥ 1 s apart, 20 s (an iCal feed 45 s, `FEED_TIMEOUT_MS`)
+  / 10 MB / 5 redirects. A robots.txt rule is walked piece by piece
+  (`ruleMatches`), never compiled to a pattern. Every answer
   carries `etag`/`lastModified`; `get(url, { ifNoneMatch, ifModifiedSince })`
   is conditional and resolves to `{ notModified: true }` on 304.
+- `pipeline/text.mjs` — entities, `htmlToText`, and the one way foreign markup
+  is read: `tagsOf` / `elementsOf` / `stripTags`, each one pass over the text.
+  No pattern may span a page or a description (`<meta[^>]+…` is quadratic on
+  unclosed tags); `detect.mjs`, `rss`, `jsonld` and `ical` read tags through
+  them.
 - `pipeline/adapters/{ical,tec,gancio,jsonld,rss,dav,amphicms}.mjs` + `index.mjs` —
   `fetchEvents(source, ctx) → { events, warnings, partial? }` with raw events
   (`startMs`/`endMs` UTC or `startDate`/`endDate` for all-day), plus
@@ -53,7 +63,8 @@ store index — run installs unsandboxed.
   the place is a description line, `params.page` every event's link, and a
   multi-day timed range with daily hours becomes an all-day range.
   `ical` takes an event's link from an HTML description when the feed gives
-  none, unwrapping Google's redirect (`google.com/url?q=`).
+  none, unwrapping Google's redirect (`google.com/url?q=`). `tec` follows
+  `next_rest_url` on the source's site, with or without `www.`.
 - `pipeline/model.mjs` — raw → events.json entry: Berlin times, caps,
   the published title (`tidyTitle`: no leading emoji with its separator, no
   trailing DBB `, CODE (SpNr. n)` — everything read from a title reads this one),
@@ -61,30 +72,42 @@ store index — run installs unsandboxed.
   keywords → club; a keyword counts at a word start, one of 8+ letters also
   inside a compound — but for `NEVER_IN_COMPOUND` („Lesemarathon") —; a
   multi-sport club source: title or tags, else
-  sonstiges, never the description), club from aliases, ids (`uidOf`: the
+  sonstiges, never the description; `ALSO_IN_COMPOUND` lets schwimm, kletter,
+  turnen and boulder count inside a compound too, „…lauf" at a word's end is a
+  run but for `LAUF_END`'s Ablauf, Verlauf …), club from aliases, ids (`uidOf`: the
   feed's UID, or for a source with `uid` the event's link or its start and
   title), `tidyLocation`
-  (geocoder tails go; a place in capitals throughout is set in title case,
+  (geocoder tails go — a town named again only as a whole word, „Bonns 5."
+  keeps its „, Bonn" —; at most `MAX_LOCATION` characters, a link over
+  `MAX_URL` is dropped; a place in capitals throughout is set in title case,
   never with a guessed ß; a word of up to three letters is a code and stays
   unless `CAPS_SMALL`/`CAPS_SHORT` name it).
-  `eventKind`: training > celebration veto (also board and card games) >
-  spiel from title/tags, else the source's `kind`, else veranstaltung.
+  `eventKind`: training > celebration veto (also board and card games, a
+  Treff, a Besprechung) > spiel from title/tags (a compound like Heimspiel, or
+  a bare „Spiel" that is not „Spiel und Spaß" / „Spiel- und Sportfest"), else
+  the source's `kind`, else veranstaltung.
   `status` cancelled also from an un-negated cancel word in the title
-  (German, or cancelled/canceled/postponed — not „postponed from"). `homeGame` (games only): the title's marker, then a pairing
-  „A - B" / „A vs. B" naming the club on one side (host first), then the place
+  (German — also the split verb „fällt … aus", ausgefallen, Ausfall, „kein
+  Training" —, or cancelled/canceled/postponed — not „postponed from"). `homeGame` (games only): the title's marker, then a pairing
+  „A - B" / „A vs. B" naming the club on one side (host first; a label before
+  or after it, „3. Spieltag - " or „ - Pokal", is no side), then the place
   (club venue via `venueIndex` or Bonn postcode home, other postcode away,
   the word Bonn home), then „… in <Ort>" (a Bonn Ortsteil home — a shared
   one like Gronau only when the club's venue or district names it —, another
-  capitalised place away), else null.
+  capitalised place away, but for `NO_PLACE`: „in Runde 2", „in Präsenz"), else null.
 - `pipeline/merge.mjs` — per-source state rules (ok / unchanged on 304 /
   partial / error / blocked / disabled, 7-day retention, drop-to-zero (0
   events after ≥ 5 that are still in the window — dedup losers count, by the
-  status count, while a published date is there to keep), all-failed), `changed` = the last run with a new or modified event (a
+  status count, while a published date is there to keep), all-failed — the
+  previous events stay, each source's count says what is published, nothing
+  expires on such a run), `changed` = the last run with a new or modified event (a
   removal alone does not count), validators kept for ok answers, and
   cross-source dedup (own club source > platform, earlier > later). Different
   sports (sonstiges, a club-wide date, fits any) and different explicit
-  pairings are never collapsed; team numbers
-  remain significant even when the shared club words dominate the titles.
+  pairings are never collapsed; team numbers, age groups and men/women
+  (`teamMarks`) remain significant even when the shared club words dominate
+  the titles, and two league schedules (sources of `kind` spiel) never merge
+  into each other.
   Three or more dates that come back under new ids with their start and
   title unchanged are a warning (`reissued`): the mark of a feed whose UIDs
   do not last.
@@ -93,7 +116,9 @@ store index — run installs unsandboxed.
   a 404 is the first deploy —, with meta.json's `build`; the line under the
   summary's heading names the state the run started from, or the read-back
   that failed),
-  conditional requests, outputs. The first request of a source carries the
+  conditional requests, outputs. A run in which every source failed with no
+  previous state to keep throws before anything is written: no empty site is
+  ever deployed. The first request of a source carries the
   previous validators only when `$BUILD_ID` (pages.yml: `github.sha`) equals
   the previous build and the window is unchanged; a 304 keeps
   its events. Locally (no `BUILD_ID`) every run fetches in full.
@@ -109,7 +134,10 @@ store index — run installs unsandboxed.
   CI summary; the club directory shows them beside the source.
 - `site/` — shipped byte for byte: `index.html`, `404.html`, `style.css`,
   `app.js` (wiring), `data.js` (the only `fetch`), `state.js` (hash codec,
-  filters, chip counts, sole `history` writer), `store.js` (kept filter
+  filters, chip counts, sole `history` writer; the search via `clipQuery` —
+  trimmed, whole characters, blanks alone are no filter —; `isAnchor`: a
+  fragment without `=` names a place, so the skip link moves the focus and
+  never touches the address), `store.js` (kept filter
   choices), `dates.js`, `table.js` (rows, cards — cards below 1000 px, the
   columns tighten up to 1180 px —, a detail opened in place by `setDetail`
   with a one-event .ics; „Weitere" appends via `extendTable`, nothing shown
@@ -125,7 +153,9 @@ store index — run installs unsandboxed.
   once); a referrer policy anywhere in `site/` fails it.
   `scripts/browser-gate/run.mjs` — the browser gate (browser in
   America/New_York; only `Date` is frozen, at 2026-10-14 — timers and
-  animation frames run), also required by tests.yml and pages.yml. It waits
+  animation frames run), also required by tests.yml and, on a push, by
+  pages.yml (a scheduled or manual run is a commit that passed: it fetches and
+  smokes only, so a flaky gate never stops the data). It waits
   for conditions, never for time: a load for its own document (`?load=N`, a
   mark across the reload) being `is-ready` with the typeface loaded, a click
   for two animation frames; a wait that runs out is a FAIL. It writes
@@ -141,6 +171,10 @@ store index — run installs unsandboxed.
   A name with control or format characters, and a website or calendar
   address with whitespace, invisible characters or credentials, get
   needs-info; both addresses are stored as their parsed href (`formUrl`).
+  An address detection found on the page is held to the same rules, and to
+  no internal host. needs-info closes the PR an earlier version of the issue
+  opened; a comment lists at most twelve problems; a validate step that broke
+  or timed out still gets the issue a „checked by hand" answer.
   Live on GitHub (`INTAKE_ENABLED=true`, Actions may create PRs, labels
   `verein-vorschlag` / `needs-info`). A bot PR's CI waits for approval —
   merge locally: fetch the PR head from `github`, merge, `pnpm test`, push
@@ -198,7 +232,12 @@ store index — run installs unsandboxed.
   retained events can reapply title exclusions (on the tidied title, as a
   fresh run does), but cannot recover tags.
 - A TZID without VTIMEZONE, a Windows TZID or a floating time is Berlin wall
-  clock, never UTC (ical.js would read it as UTC).
+  clock, never UTC (ical.js would read it as UTC). A TZID Intl knows is
+  converted with Intl whatever the feed's VTIMEZONE says; a VTIMEZONE without
+  an observance is taken out of the calendar. EXDATE and RECURRENCE-ID in UTC
+  are rewritten to the series' wall clock where ical.js reads DTSTART as
+  floating (`localiseUtcMarks`) — else the exclusion would not apply and a
+  moved date would appear twice.
 - The page opens on this week's home games (`art=spiel`, `ort=heim`,
   `zeit=woche`; an unknown side counts as home); `art=alle` and `zeit=alle`
   lift a filter. Home/away only ever touches games. Old links without them

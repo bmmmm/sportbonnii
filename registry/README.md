@@ -69,6 +69,17 @@ Within one entry it refuses the same alias twice, compared the same way
 ("SSF Dragons Bonn" and "ssf dragons bonn e.V."); the club's own name may
 be among its aliases.
 
+It also refuses
+
+- a name or alias that mixes Latin letters with Cyrillic or Greek ones (it
+  reads like a listed club and compares as another);
+- an alias of fewer than three letters or digits (a platform date is given
+  to the club whose alias its title contains);
+- the same source `url` twice, in one club or in two;
+- a sport twice in a source's `sports`, a `tagMap` to a sport the club (or
+  the source's `sports`) does not have, and an `include` text written `=Text`
+  (that form belongs to `exclude`).
+
 The intake bot applies the same check (`departmentConflict` in
 `pipeline/registry.mjs`) and asks for more information instead of opening
 a PR; the form's "Abteilung von" field turns a department of a club not yet
@@ -152,5 +163,5 @@ the matched club, else `sonstiges`.
 bar keeps a 3:1 contrast on light and dark backgrounds), optional `keywords`
 (lowercase word starts that assign a platform event, or a multi-sport club calendar's event, by its title or tags, to the sport, e.g.
 `"schwimm"` matches *Schwimmfest*; a keyword of 8 letters or more also counts inside a compound — `"fussball"` matches
-*Hallenfußballturnier*; `"marathon"` is exempt, *Lesemarathon* is no race —, a shorter one never: `"tennis"` must not match *Tischtennis*). The order is the order of the filter
+*Hallenfußballturnier*; `"marathon"` is exempt, *Lesemarathon* is no race —, a shorter one never: `"tennis"` must not match *Tischtennis* — but for `schwimm`, `kletter`, `turnen` and `boulder`, which name their sport wherever they stand (*Kinderturnen*, *Rettungsschwimmen*), and `lauf` at the end of a word (*Silvesterlauf*, not *Ablauf*)). The order is the order of the filter
 chips. `sonstiges` is the catch-all and must stay.
