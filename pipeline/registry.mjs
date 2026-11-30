@@ -40,6 +40,8 @@ export const VENUE_FIELDS = new Set(['name', 'address', 'lat', 'lon', 'osm', 'us
 
 /** A club lists at most this many venues (a guard against a runaway file, not a design limit); the first is its main one. */
 export const MAX_VENUES = 10;
+/** The shortest alias, measured on its name key. */
+export const MIN_ALIAS = 3;
 /** Venue coordinates must fall in this box around Bonn — a guard against swapped or mistyped numbers. */
 export const VENUE_BOUNDS = { lat: [50.6, 50.8], lon: [7.0, 7.3] };
 /** An OpenStreetMap object: node/<n>, way/<n> or relation/<n>. */
@@ -115,11 +117,21 @@ export function nameKey(s) {
     .trim();
 }
 
+/**
+ * A name that mixes Latin letters with Cyrillic or Greek ones ("SSF Bоnn" with a Cyrillic о): it reads like
+ * a listed club and compares as another. No club in Bonn is written so.
+ */
+export function mixedScript(text) {
+  const t = String(text ?? '');
+  return /\p{Script=Latin}/u.test(t) && /[\p{Script=Cyrillic}\p{Script=Greek}]/u.test(t);
+}
+
 /** Host (lowercase, without www.) and path (lowercase, no trailing slash) of a URL; null when it has no host. */
 export function siteOf(url) {
   try {
     const u = new URL(url);
-    const host = u.hostname.toLowerCase().replace(/^www\./, '');
+    // "ssfbonn.de." is ssfbonn.de: the root dot names the same host.
+    const host = u.hostname.toLowerCase().replace(/\.+$/, '').replace(/^www\./, '');
     return host ? { host, path: u.pathname.replace(/\/+$/, '').toLowerCase() } : null;
   } catch {
     return null;
@@ -243,6 +255,7 @@ export function validateRegistry({ clubs: clubsDoc, sports: sportsDoc }, { texts
   };
 
   const ownerIds = new Set();
+  const sourceUrls = new Map();
   const labels = new Map();
   const checkOwner = (o, i, kind) => {
     const at = `${kind}[${i}]${o?.id ? ` (${o.id})` : ''}`;
@@ -254,6 +267,7 @@ export function validateRegistry({ clubs: clubsDoc, sports: sportsDoc }, { texts
     else if (ownerIds.has(o.id)) err(`${at}: duplicate id "${o.id}"`);
     else ownerIds.add(o.id);
     if (!isText(o.name)) err(`${at}: name must be non-empty text`);
+    else if (mixedScript(o.name)) err(`${at}: name mixes Latin with Cyrillic or Greek letters`);
     if (!httpUrl(o.website, { httpsOnly: false })) err(`${at}: website must be an http(s) URL`);
 
     let ownSports = null;
@@ -272,6 +286,9 @@ export function validateRegistry({ clubs: clubsDoc, sports: sportsDoc }, { texts
         const first = new Map();
         for (const a of o.aliases ?? []) {
           const key = nameKey(a);
+          // An alias names the club in a platform's titles: two characters ("SV") would name every other club too.
+          if (key.length < MIN_ALIAS) err(`${at}: alias "${a}" is too short to name a club (at least ${MIN_ALIAS} letters or digits)`);
+          if (mixedScript(a)) err(`${at}: alias "${a}" mixes Latin with Cyrillic or Greek letters`);
           if (key && first.has(key)) err(`${at}: aliases lists "${a}" twice${first.get(key) === a ? '' : ` (as "${first.get(key)}")`}`);
           else first.set(key, a);
         }
@@ -291,6 +308,8 @@ export function validateRegistry({ clubs: clubsDoc, sports: sportsDoc }, { texts
       else sourceIds.add(src.id);
       if (!adapterTypes.includes(src.type)) err(`${sat}: type must be one of ${adapterTypes.join(', ')}`);
       if (!httpUrl(src.url, { httpsOnly: true })) err(`${sat}: url must be an https URL`);
+      else if (sourceUrls.has(src.url)) err(`${sat}: url is already the source ${sourceUrls.get(src.url)}`);
+      else sourceUrls.set(src.url, `${o.id}/${src.id}`);
       for (const flag of ['enabled', 'expectEmpty', 'midnightTimeUnknown']) {
         if (src[flag] !== undefined && typeof src[flag] !== 'boolean') err(`${sat}: ${flag} must be true or false`);
       }
@@ -299,6 +318,7 @@ export function validateRegistry({ clubs: clubsDoc, sports: sportsDoc }, { texts
       if (src.reviewAfter !== undefined && (typeof src.reviewAfter !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(src.reviewAfter) || !Number.isFinite(Date.parse(src.reviewAfter)) || new Date(src.reviewAfter).toISOString().slice(0, 10) !== src.reviewAfter)) err(`${sat}: reviewAfter must be a calendar date (YYYY-MM-DD)`);
       if (src.sports !== undefined) {
         if (!Array.isArray(src.sports) || src.sports.length === 0) err(`${sat}: sports must list at least one sport`);
+        else if (new Set(src.sports).size !== src.sports.length) err(`${sat}: sports lists a sport twice`);
         else for (const s of src.sports) {
           if (!sportIds.has(s)) err(`${sat}: unknown sport "${s}"`);
           else if (ownSports && !ownSports.has(s)) err(`${sat}: sport "${s}" is not one of the club's sports`);
@@ -309,10 +329,14 @@ export function validateRegistry({ clubs: clubsDoc, sports: sportsDoc }, { texts
         else for (const [tag, s] of Object.entries(src.tagMap)) {
           if (!isText(tag)) err(`${sat}: tagMap has an empty tag`);
           if (!sportIds.has(s)) err(`${sat}: tagMap maps "${tag}" to unknown sport "${s}"`);
+          // model.mjs keeps a club source's sports within its candidates: such an entry would never apply.
+          else if (ownSports && !(Array.isArray(src.sports) ? src.sports.includes(s) : ownSports.has(s))) err(`${sat}: tagMap maps "${tag}" to "${s}", which is not one of the ${Array.isArray(src.sports) ? "source's" : "club's"} sports`);
         }
       }
       if (src.exclude !== undefined && (!Array.isArray(src.exclude) || !src.exclude.every((x) => isText(x) && x.replace(/^=/, '').trim() !== ''))) err(`${sat}: exclude must be a list of non-empty texts`);
       if (src.include !== undefined && (!Array.isArray(src.include) || src.include.length === 0 || !src.include.every(isText))) err(`${sat}: include must be a non-empty list of non-empty texts`);
+      // Only exclude knows "=text" for a whole title; in include it would match nothing and empty the source.
+      else if (src.include?.some((x) => x.startsWith('='))) err(`${sat}: include takes plain texts (the "=" form belongs to exclude)`);
       if (src.params !== undefined && !isObject(src.params)) err(`${sat}: params must be an object`);
       if (src.kind !== undefined && !KIND_IDS.includes(src.kind)) err(`${sat}: kind must be one of ${KIND_IDS.join(', ')}`);
     }

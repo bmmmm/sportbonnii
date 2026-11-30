@@ -38,14 +38,20 @@ jobs:
         with:
           persist-credentials: false
 
+      # Its own limit, below the job's: a check that hangs still leaves time for the answer.
       - name: Validate the suggestion
+        timeout-minutes: 3
         env:
           ISSUE_BODY: ${{ github.event.issue.body }}
           ISSUE_NUMBER: ${{ github.event.issue.number }}
         run: node .github/scripts/club-intake.mjs validate
 
+      # Also after a validate step that broke or timed out (no result file): the issue then gets
+      # a plain "checked by hand" answer and the job fails. A run superseded by an edit stays silent.
       - name: Open the pull request or ask for more
+        if: ${{ !cancelled() }}
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
+          ISSUE_NUMBER: ${{ github.event.issue.number }}
         run: node .github/scripts/club-intake.mjs publish

@@ -14,6 +14,20 @@ permissions:
   contents: read
 
 jobs:
+  # Dependabot's pull request for the Pages actions (group `deploy` in
+  # dependabot.yml) changes what publishes the site, and nothing here runs
+  # those actions. A failed check is what the fleet's dependabot-automerge
+  # leaves for review: apply the bump by hand, the deploy on main shows it.
+  deploy-actions:
+    if: github.event_name == 'pull_request' && startsWith(github.head_ref, 'dependabot/github_actions/deploy-')
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    permissions: {}
+    steps:
+      - run: |
+          echo "::error::This pull request bumps the Pages deploy actions, which no check runs: review and merge it by hand."
+          exit 1
+
   test:
     runs-on: ubuntu-latest
     timeout-minutes: 10

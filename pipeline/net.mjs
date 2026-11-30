@@ -188,11 +188,25 @@ export function parseRobots(text) {
   return chosen.flatMap((g) => g.rules);
 }
 
-function ruleMatches(path, pattern) {
+/**
+ * A robots.txt path pattern against a path: a prefix match, `*` for any run, a trailing `$` for the end.
+ * Walked piece by piece, each at its first place — a compiled `.*` pattern backtracks without bound on
+ * "/*a*a*a*a*b" (the host writes both the rule and the path).
+ */
+export function ruleMatches(path, pattern) {
   const anchored = pattern.endsWith('$');
-  const body = anchored ? pattern.slice(0, -1) : pattern;
-  const re = new RegExp('^' + body.split('*').map((s) => s.replace(/[.+?^${}()|[\]\\]/g, '\\$&')).join('.*') + (anchored ? '$' : ''));
-  return re.test(path);
+  const pieces = (anchored ? pattern.slice(0, -1) : pattern).split('*');
+  if (!path.startsWith(pieces[0])) return false;
+  if (pieces.length === 1) return !anchored || path.length === pieces[0].length;
+  let at = pieces[0].length;
+  const last = pieces.length - 1;
+  for (let i = 1; i < last; i++) {
+    const found = path.indexOf(pieces[i], at);
+    if (found === -1) return false;
+    at = found + pieces[i].length;
+  }
+  // The last piece: anywhere after the others, or at the very end when anchored.
+  return anchored ? path.length - pieces[last].length >= at && path.endsWith(pieces[last]) : path.indexOf(pieces[last], at) !== -1;
 }
 
 /** Longest matching rule wins; on a tie Allow wins; no match allows. */
@@ -266,6 +280,18 @@ async function readCapped(res, maxBytes, truncate = false) {
   for (const c of chunks) { buf.set(c, off); off += c.byteLength; }
   const decoder = decoderFor(charsetFromContentType(res.headers.get('content-type'))) ?? decoderFor(sniffEncoding(buf)) ?? new TextDecoder('utf-8');
   return decoder.decode(buf);
+}
+
+/**
+ * What a 429 says about its limit, for the source's error text: the policy only ("360-in-30min"; q=360; w=1800) —
+ * it is the same on every run, so status.json stays still; the remaining quota and the seconds to wait are not.
+ * The partition key goes (it names our address to the server), as does anything but plain printable text.
+ * live 2026-11-30: mytischtennis.de counts per address, and a GitHub runner shares its address.
+ */
+export function limitNote(headers) {
+  const policy = String(headers.get('ratelimit-policy') ?? '').split(';').map((p) => p.trim()).filter((p) => p && !/^pk=/i.test(p)).join('; ');
+  const text = policy.replace(/[^\x20-\x7e]/g, '').slice(0, 80);
+  return text ? ` (limit ${text})` : '';
 }
 
 function describe(err, timeoutMs) {
@@ -356,7 +382,7 @@ export function createNet(opts = {}) {
       }
       if (!res.ok) {
         void res.body?.cancel().catch(() => {});
-        throw new NetError(`HTTP ${res.status}${res.statusText ? ` ${res.statusText}` : ''}`);
+        throw new NetError(`HTTP ${res.status}${res.statusText ? ` ${res.statusText}` : ''}${res.status === 429 ? limitNote(res.headers) : ''}`);
       }
       try {
         return { status: res.status, body: await readCapped(res, maxBytes, truncate), contentType: res.headers.get('content-type'), ...validators };

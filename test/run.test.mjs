@@ -144,11 +144,26 @@ test('previous state from PREVIOUS_STATE_URL, shape-checked', async () => {
   const fresh = await mkdtemp(join(tmpdir(), 'sb-fresh-'));
   const r = await run({ ...opts(fresh, reg, servingFetch(down)), previousStateUrl: 'https://live.example/data/' });
   assert.equal(r.events.length > 0, true, 'events survive a total outage on a fresh runner');
-  const garbage = { ...down, 'https://live.example/data/events.json': '{"version":2}' };
+  // One source answers, so the run has something to write (with none it fails: see the test below).
+  const garbage = { ...down, 'https://other.example/z.ics': good['https://other.example/z.ics'], 'https://live.example/data/events.json': '{"version":2}' };
   const empty = await mkdtemp(join(tmpdir(), 'sb-empty-'));
   const g = await run({ ...opts(empty, reg, servingFetch(garbage)), previousStateUrl: 'https://live.example/data/' });
-  assert.equal(g.events.length, 0, 'a previous state of the wrong shape is ignored');
+  assert.equal(g.events.some((e) => e.source === 'rc-test/kalender'), false, 'a previous state of the wrong shape is ignored');
   assert.match(g.summary, /^previous state: the published one failed the shape check — treated as a first run$/m);
+});
+
+test('no source answers and no previous state is there to keep: the run fails and writes nothing', async () => {
+  const reg = await tempRegistry(REG);
+  const down = { 'https://rc.example/k.ics': new Error('down'), 'https://other.example/z.ics': new Error('down') };
+  // A first run, and a read-back that fails too (the runner has no network): an empty site must not deploy.
+  for (const previousStateUrl of [undefined, 'https://live.example/data/']) {
+    const out = await mkdtemp(join(tmpdir(), 'sb-none-'));
+    const fetchImpl = async (url, init) => (String(url).startsWith('https://live.example/') ? new Response('', { status: 502 }) : servingFetch(down)(url, init));
+    await assert.rejects(run({ ...opts(out, reg, fetchImpl), previousStateUrl }),
+      previousStateUrl ? /all 2 sources failed and there is no previous state to keep \(not available after 3 attempts: HTTP 502 for events\.json\) — nothing written/
+        : /all 2 sources failed and there is no previous state to keep \(none was found\) — nothing written/);
+    assert.deepEqual(await readdir(out), []);
+  }
 });
 
 test('the published previous state: a 404 is the first deploy, any other failure is tried three times and then named', async () => {
@@ -159,8 +174,10 @@ test('the published previous state: a 404 is the first deploy, any other failure
   const live = { 'https://live.example/data/events.json': await readFile(join(site, 'events.json'), 'utf8'), 'https://live.example/data/status.json': await readFile(join(site, 'status.json'), 'utf8') };
   const down = { 'https://rc.example/k.ics': new Error('down'), 'https://other.example/z.ics': new Error('down'), ...live };
   // `file` answers from `answers` in turn (a status, an Error to throw, or 200 for the real body) and stays on the last one.
-  const go = async (answers, file = 'events.json') => {
-    const inner = servingFetch(down);
+  // In `partly` one source answers: a run without any answer and without a previous state fails.
+  const partly = { ...down, 'https://other.example/z.ics': good['https://other.example/z.ics'] };
+  const go = async (answers, file = 'events.json', table = down) => {
+    const inner = servingFetch(table);
     const pauses = [];
     const logged = [];
     let attempts = 0;
@@ -176,10 +193,10 @@ test('the published previous state: a 404 is the first deploy, any other failure
   };
 
   for (const file of ['events.json', 'status.json']) {
-    const none = await go([404], file);
+    const none = await go([404], file, partly);
     assert.equal(none.attempts, 1, `a 404 for ${file} is not asked again`);
     assert.deepEqual(none.pauses, []);
-    assert.equal(none.res.events.length, 0);
+    assert.equal(none.res.events.some((e) => e.source === 'rc-test/kalender'), false);
     assert.match(none.res.summary, /^previous state: none \(first run\)$/m);
     assert.ok(none.logged.includes('previous state: none (first run)'));
   }
@@ -192,10 +209,10 @@ test('the published previous state: a 404 is the first deploy, any other failure
   assert.deepEqual(third.logged.filter((l) => l.includes('attempt')),
     ['previous state: attempt 1 of 3 failed (HTTP 503 for events.json)', 'previous state: attempt 2 of 3 failed (fetch failed)']);
 
-  const never = await go([503]);
+  const never = await go([503], 'events.json', partly);
   assert.equal(never.attempts, 3, 'three attempts, not more');
   assert.deepEqual(never.pauses, [3000, 3000]);
-  assert.equal(never.res.events.length, 0);
+  assert.equal(never.res.events.some((e) => e.source === 'rc-test/kalender'), false);
   assert.match(never.res.summary, /^previous state: not available after 3 attempts \(`HTTP 503 for events\.json`\) — treated as a first run$/m);
   assert.doesNotMatch(never.res.summary, /first run\)/);
   assert.ok(never.logged.includes('previous state: not available after 3 attempts (HTTP 503 for events.json) — treated as a first run'));

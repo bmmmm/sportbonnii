@@ -9,7 +9,7 @@
 //   3. XML <rss>/<feed>                       → rss
 //   4. HTML: origin/feed/json is Gancio       → gancio there
 //            WordPress marker + TEC REST API  → tec there
-//            a linked iCal export (not on WordPress — TEC's export is the
+//            a linked iCal export (on WordPress only one on another host — TEC's own export is the
 //            current list page only)          → ical there
 //            schema.org Event JSON-LD         → jsonld at the given URL
 //            <link rel=alternate rss>         → rss there
@@ -21,8 +21,8 @@
 // CLI: node pipeline/detect.mjs <url>   → prints a registry source entry
 import { fileURLToPath } from 'node:url';
 import { createNet } from './net.mjs';
-import { decodeEntities } from './text.mjs';
-import { EVENT_SUBTYPES } from './adapters/jsonld.mjs';
+import { decodeEntities, tagsOf } from './text.mjs';
+import { EVENT_SUBTYPES, ldJsonBlocks } from './adapters/jsonld.mjs';
 
 const MAX_NOTE = 600;
 const SUBTYPES = [...EVENT_SUBTYPES].join('|');
@@ -57,12 +57,16 @@ function xmlRoot(text) {
 }
 
 const looksLikeHtml = (t) => /^<!doctype\s+html/i.test(t) || /<html[\s>]/i.test(t) || /<body[\s>]/i.test(t);
-const hasWordpress = (html) => /wp-content|wp-json/i.test(html) || /<meta[^>]+name=["']generator["'][^>]+content=["'][^"']*WordPress/i.test(html);
+// The page comes from anyone (the intake bot reads what an issue names): its tags are read one by one
+// (text.mjs tagsOf, linear), never with a pattern spanning the page — <meta[^>]+… is quadratic on unclosed tags.
+const metaTags = (html) => [...tagsOf(html)].map(({ tag }) => tag).filter((tag) => /^<meta(?![\w:-])/i.test(tag));
+const hasWordpress = (html) => /wp-content|wp-json/i.test(html)
+  || metaTags(html).some((tag) => /\bname=["']generator["']/i.test(tag) && /\bcontent=["'][^"']*WordPress/i.test(tag));
 
 function links(html) {
   const out = [];
-  for (const m of html.matchAll(/<(?:a|link)\b[^>]*>/gi)) {
-    const tag = m[0];
+  for (const { tag } of tagsOf(html)) {
+    if (!/^<(?:a|link)(?![\w:-])/i.test(tag)) continue;
     const href = /href\s*=\s*["']([^"']+)["']/i.exec(tag);
     if (!href) continue;
     out.push({ href: decodeEntities(href[1]), type: /\btype\s*=\s*["']([^"']+)["']/i.exec(tag)?.[1], rel: /\brel\s*=\s*["']([^"']+)["']/i.exec(tag)?.[1] });
@@ -98,15 +102,20 @@ function icalLinks(list, base) {
 
 /** A Google Calendar embed (iframe src=…/calendar/embed?src=<id>) → its public ICS URL. */
 function googleEmbed(html) {
-  const m = /calendar\.google\.com\/calendar\/(?:u\/\d+\/)?embed\?[^"'>]*?\bsrc=([^&"'>]+)/i.exec(html);
+  const m = /calendar\.google\.com\/calendar\/(?:u\/\d+\/)?embed\?[^"'>]{0,2000}?\bsrc=([^&"'>]{1,500})/i.exec(html);
   if (!m) return null;
-  const id = decodeURIComponent(decodeEntities(m[1]));
+  let id;
+  try {
+    id = decodeURIComponent(decodeEntities(m[1]));
+  } catch {
+    return null; // a broken escape (%E0%A4%A) names no calendar
+  }
   return `https://calendar.google.com/calendar/ical/${encodeURIComponent(id)}/public/basic.ics`;
 }
 
 function hasJsonLdEvent(html) {
-  for (const m of html.matchAll(/<script[^>]+type\s*=\s*["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi)) {
-    if (EVENT_TYPE_RE.test(m[1]) || m[1].includes('schema.org/Event')) return true;
+  for (const block of ldJsonBlocks(html)) {
+    if (EVENT_TYPE_RE.test(block) || block.includes('schema.org/Event')) return true;
   }
   return false;
 }
@@ -130,8 +139,9 @@ export async function detectSource(url, opts = {}) {
   try {
     first = await get(url, false, PAGE);
     // A meta refresh (www.bthv.de → /blog) is followed once.
-    const refresh = /<meta[^>]+http-equiv=["']?refresh["']?[^>]+content=["'][^"']*url=([^"'>\s]+)/i.exec(first.body);
-    const target = refresh && first.body.length < 4096 ? resolve(decodeEntities(refresh[1]), first.url) : null;
+    const refresh = first.body.length < 4096
+      ? metaTags(first.body).map((tag) => /\bhttp-equiv=["']?refresh["']?[^>]+content=["'][^"']*url=([^"'>\s]+)/i.exec(tag)).find(Boolean) : null;
+    const target = refresh ? resolve(decodeEntities(refresh[1]), first.url) : null;
     if (target && target !== first.url) {
       first = await get(target, false, PAGE);
       pageUrl = target;
@@ -139,7 +149,13 @@ export async function detectSource(url, opts = {}) {
   } catch (e) {
     return { ok: false, diagnosis: `could not fetch ${url}: ${e.message}` };
   }
-  const result = await ladder(pageUrl, first, get);
+  let result;
+  try {
+    result = await ladder(pageUrl, first, get);
+  } catch (e) {
+    // Whatever a foreign page does to the reading of it: an answer, never a rejection (the intake bot must reply).
+    return { ok: false, diagnosis: `could not read ${pageUrl}: ${e.message}` };
+  }
   return result.ok && result.note.length > MAX_NOTE ? { ...result, note: `${result.note.slice(0, MAX_NOTE - 1)}…` } : result;
 }
 
@@ -181,8 +197,11 @@ async function ladder(url, first, get) {
     if (tec) return { ok: true, type: 'tec', url: tec, note: 'WordPress site with The Events Calendar — its REST API is richer than any export' };
   }
   const google = googleEmbed(body);
-  // On WordPress, plain .ics links are TEC's export of the current list page only; a Google embed is not.
-  const icals = [...(google ? [google] : []), ...(wordpress ? [] : icalLinks(list, base))].filter((v, i, a) => a.indexOf(v) === i);
+  // On WordPress, the site's own .ics links are TEC's export of the current list page only; a Google embed
+  // and a calendar linked on another host are not.
+  const bareHost = (u) => new URL(u).hostname.toLowerCase().replace(/^www\./, '');
+  const linked = icalLinks(list, base).filter((u) => !wordpress || bareHost(u) !== bareHost(base));
+  const icals = [...(google ? [google] : []), ...linked].filter((v, i, a) => a.indexOf(v) === i);
   if (icals.length) {
     const others = icals.slice(1, 4).filter((u) => u.length <= 160);
     return {

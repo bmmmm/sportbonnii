@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
-import { parseHash, formatHash, applyFilters, chipCounts, kindCounts, defaultState, fold } from '../site/state.js';
+import { parseHash, formatHash, applyFilters, chipCounts, kindCounts, defaultState, fold, clipQuery, isAnchor } from '../site/state.js';
 import {
   berlinToday, rangeFor, eventDays, overlaps, formatShortDate, formatLongDate, formatTime, formatSpan,
   formatCheckedAt, weekdayIndex, addMonths, lastDayOfMonth, formatMonth,
@@ -59,6 +59,21 @@ test('hash parsing drops what it does not know', () => {
   assert.deepEqual(parseHash('#art=foo', known), state({}));
   assert.equal(parseHash(`#q=${'a'.repeat(500)}`, known).q.length, 100);
   assert.equal(parseHash('#q=fu%C3%9Fball+camp', known).q, 'fußball camp');
+});
+
+test('a search is kept trimmed and in whole characters; blanks alone are no filter; an anchor is no view', () => {
+  const known = {};
+  assert.equal(parseHash('#q=%20%20', known).q, '');
+  assert.equal(formatHash(parseHash('#q=+++', known)), '', 'blanks alone leave the default address');
+  assert.equal(parseHash('#q=%20camp%20', known).q, 'camp');
+  assert.equal(clipQuery('  Fuß ball '), 'Fuß ball');
+  const emoji = clipQuery(`${'a'.repeat(99)}🏀🏀`);
+  assert.equal(emoji, `${'a'.repeat(99)}🏀`, 'the hundredth character is whole');
+  assert.doesNotThrow(() => encodeURIComponent(emoji), 'half a pair would not encode');
+  assert.equal(clipQuery(`${'a'.repeat(99)} b`), 'a'.repeat(99), 'no blank left at the cut');
+  assert.equal(clipQuery(undefined), '');
+  for (const hash of ['#main', '#quellen']) assert.equal(isAnchor(hash), true, hash);
+  for (const hash of ['', '#', '#q=main', '#ansicht=karte&sport=tennis', '#main&q=x']) assert.equal(isAnchor(hash), false, hash);
 });
 
 test('filters: sport (any of), club, words, time range from today', () => {

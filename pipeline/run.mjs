@@ -308,8 +308,15 @@ export async function run(opts = {}) {
   });
 
   const known = { sportIds: new Set(registry.sports.map((s) => s.id)), clubIds: new Set(registry.clubs.map((c) => c.id)) };
-  const merged = mergeRun({ results, previous, order, window, today, known });
+  const kinds = new Map([...sourcesByKey].map(([key, s]) => [key, s.kind]));
+  const merged = mergeRun({ results, previous, order, window, today, known, kinds });
   warnings.push(...merged.warnings);
+  // No source answered and no previous date is there to keep (a first run, or the read-back failed too): an
+  // empty site would pass every gate and replace the last good deployment. Nothing is written; the run fails.
+  const tried = Object.values(merged.status).filter((s) => s.state !== 'disabled');
+  if (tried.length && merged.events.length === 0 && tried.every((s) => s.state === 'error' || s.state === 'blocked')) {
+    throw new Error(`all ${tried.length} sources failed and there is no previous state to keep (${failure ? [failure.what, failure.error].filter(Boolean).join(': ') : 'none was found'}) — nothing written`);
+  }
   if (merged.events.length > WARN_ABOVE) warnings.push(`${merged.events.length} events — above ${WARN_ABOVE}, the table starts to get heavy`);
 
   const health = sourceWarnings({ registry, events: merged.events, status: merged.status, today });

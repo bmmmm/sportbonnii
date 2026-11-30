@@ -48,8 +48,10 @@ pnpm run gate:browser   # headless Chrome on the fixture snapshot (also GitHub C
 `site/data/` is generated and never committed. Without it, `smoke` checks the
 snapshot in `test/fixtures/site-data/`; the browser gate always runs on that
 snapshot, with a frozen clock and the browser set to New York time.
-Both the test workflow and the Pages build run the browser gate with the
-Chrome already installed on GitHub's Ubuntu runner.
+The test workflow and, on a push, the Pages build run the browser gate with
+the Chrome already installed on GitHub's Ubuntu runner; a scheduled build
+only fetches and runs the static gate. A build in which every source failed
+with no earlier data to keep stops before writing anything.
 
 Unconfirmed throw-off times are labelled explicitly and exported as
 tentative date entries, without reserving a midnight time slot. Source

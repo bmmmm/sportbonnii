@@ -43,8 +43,12 @@ jobs:
           node-version: 24
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      # A push brings new code: test it and run the page through the browser. A scheduled or manual
+      # run is the commit that already passed — only its data is new, and the smoke below gates that.
       - run: pnpm test
+        if: github.event_name == 'push'
       - run: pnpm run gate:browser
+        if: github.event_name == 'push'
       - name: Fetch club calendars
         env:
           PREVIOUS_STATE_URL: https://bmmmm.github.io/sportbonnii/data/

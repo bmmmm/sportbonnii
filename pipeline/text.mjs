@@ -25,7 +25,7 @@ export function decodeEntities(s) {
       const cp = Number.parseInt(body.slice(1), 10);
       return Number.isFinite(cp) && cp > 0 && cp <= 0x10ffff ? String.fromCodePoint(cp) : match;
     }
-    return NAMED_ENTITIES[body] ?? match;
+    return Object.hasOwn(NAMED_ENTITIES, body) ? NAMED_ENTITIES[body] : match;
   });
 }
 
@@ -51,17 +51,88 @@ export function safeHttpUrl(value, base) {
   return u.protocol === 'http:' || u.protocol === 'https:' ? u.toString() : null;
 }
 
+// Everything below reads foreign markup in linear time. A pattern like <[^>]+> or <tag[^>]*>…</tag> is
+// quadratic on a field of "<" without ">" (200 KB: 51 s) — one feed could stall the whole build.
+
+/** A field longer than this is no title and no description: the rest is dropped before it is read. */
+export const MAX_MARKUP = 20_000;
+
+/** Every `<…>` replaced by `fill` (as /<[^>]+>/g does); a "<" that no ">" follows is text. */
+export function stripTags(s, fill = '') {
+  let out = '';
+  let at = 0;
+  for (;;) {
+    const open = s.indexOf('<', at);
+    if (open === -1) break;
+    const close = s.indexOf('>', open + 1);
+    if (close === -1) break;
+    out += close === open + 1 ? s.slice(at, close + 1) : s.slice(at, open) + fill;
+    at = close + 1;
+  }
+  return out + s.slice(at);
+}
+
+/** The tags of `html` as texts ("<a href=…>"), each from its nearest "<"; one longer than `max` is skipped. */
+export function* tagsOf(html, max = 4000) {
+  let at = 0;
+  for (;;) {
+    const first = html.indexOf('<', at);
+    if (first === -1) return;
+    const close = html.indexOf('>', first + 1);
+    if (close === -1) return;
+    const open = html.lastIndexOf('<', close);
+    if (close - open <= max) yield { tag: html.slice(open, close + 1), end: close + 1 };
+    at = close + 1;
+  }
+}
+
+/**
+ * The elements `<name …>…</name>` of `html` in document order: [{ tag, body }] (the opening tag's text, the
+ * inner text). An element without its closing tag ends the search — no later one can have one either.
+ */
+export function elementsOf(html, name) {
+  const opener = new RegExp(`<${name}(?![\\w:-])`, 'gi');
+  const closer = new RegExp(`</${name}\\s*>`, 'gi');
+  const out = [];
+  for (let m = opener.exec(html); m; m = opener.exec(html)) {
+    const tagEnd = html.indexOf('>', m.index);
+    if (tagEnd === -1) break;
+    closer.lastIndex = tagEnd + 1;
+    const c = closer.exec(html);
+    if (!c) break;
+    out.push({ tag: html.slice(m.index, tagEnd + 1), body: html.slice(tagEnd + 1, c.index) });
+    opener.lastIndex = c.index + c[0].length;
+  }
+  return out;
+}
+
+/** `html` without its <name>…</name> elements (script, style). */
+function dropElements(html, name) {
+  const opener = new RegExp(`<${name}(?![\\w:-])`, 'gi');
+  const closer = new RegExp(`</${name}\\s*>`, 'gi');
+  let out = '';
+  let at = 0;
+  for (let m = opener.exec(html); m; m = opener.exec(html)) {
+    const tagEnd = html.indexOf('>', m.index);
+    if (tagEnd === -1) break;
+    closer.lastIndex = tagEnd + 1;
+    const c = closer.exec(html);
+    if (!c) break;
+    out += `${html.slice(at, m.index)} `;
+    at = opener.lastIndex = c.index + c[0].length;
+  }
+  return out + html.slice(at);
+}
+
 /**
  * Strip tags, decode entities, normalize whitespace — block-level elements
  * become newlines so paragraph structure survives as readable plain text.
  */
 export function htmlToText(html) {
-  const withBreaks = html
-    .replace(/<(script|style)[^>]*>[\s\S]*?<\/\1>/gi, ' ')
+  const withBreaks = stripTags(dropElements(dropElements(html.slice(0, MAX_MARKUP), 'script'), 'style')
     .replace(/<br\s*\/?>/gi, '\n')
     .replace(/<\/(p|div|li|h[1-6]|tr|blockquote)>/gi, '\n')
-    .replace(/<li[^>]*>/gi, '- ')
-    .replace(/<[^>]+>/g, '');
+    .replace(/<li(?:\s[^<>]*)?>/gi, '- '));
   return decodeEntities(withBreaks)
     .replace(/[ \t ]+/g, ' ')
     .replace(/ ?\n ?/g, '\n')
@@ -75,7 +146,7 @@ export function htmlToText(html) {
  * like "&lt;3" survives as "<3" instead of being eaten as markup.
  */
 export function singleLineText(raw) {
-  return decodeEntities(raw.replace(/<[^>]+>/g, ' '))
+  return decodeEntities(stripTags(raw.slice(0, MAX_MARKUP), ' '))
     .replace(/\s+/g, ' ')
     .trim();
 }

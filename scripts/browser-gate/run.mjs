@@ -485,8 +485,9 @@ try {
   })()`);
   await settle();
   const writes = await evaluate('globalThis.__resultWrites');
-  check(inPlace.first.kept && inPlace.first.focused && inPlace.first.open.join() === game && inPlace.first.rows === 1 && inPlace.first.cards === 1
-    && inPlace.second.kept && inPlace.second.focused && inPlace.second.open.join() === inPlace.title && inPlace.second.rows === 1 && inPlace.second.cards === 1 && inPlace.second.below === 'detail-row'
+  // A wide window builds the table alone: the cards come with a narrow window or the printer (checked at 390 px below).
+  check(inPlace.first.kept && inPlace.first.focused && inPlace.first.open.join() === game && inPlace.first.rows === 1 && inPlace.first.cards === 0
+    && inPlace.second.kept && inPlace.second.focused && inPlace.second.open.join() === inPlace.title && inPlace.second.rows === 1 && inPlace.second.cards === 0 && inPlace.second.below === 'detail-row'
     && inPlace.closed.kept && inPlace.closed.focused && !inPlace.closed.open.length && inPlace.closed.rows === 0 && inPlace.closed.cards === 0 && writes === 0,
     'a detail opens and closes in place: the table is not rebuilt, one detail at a time, the count is not written again', `detail in place: ${JSON.stringify({ inPlace, writes })}`);
   // A place that is no club venue stays text; one that is opens the Karte with that venue selected.
@@ -876,13 +877,26 @@ try {
   };
   const everyDate = expectRows(ALL);
   const b820 = await band(820);
-  check(b820.screen === 820 && !b820.table && b820.cards && b820.items === everyDate && b820.fits, `820 px: ${b820.items} cards, no table, no horizontal overflow`, `820 px (wanted: cards, no table, no wider than the page): ${JSON.stringify(b820)}`);
+  check(b820.screen === 820 && !b820.table && b820.cards && b820.items === everyDate && b820.rows === 0 && b820.fits, `820 px: ${b820.items} cards, no table and no row built for it, no horizontal overflow`, `820 px (wanted: cards, no table, no wider than the page): ${JSON.stringify(b820)}`);
   const TITLE_MIN = 200;
   for (const width of [1000, 1100]) {
     const b = await band(width);
-    check(b.screen === width && b.table && !b.cards && b.rows === everyDate && b.fits && b.tableWidth <= b.wrap + 0.5 && b.head.startsWith('Termin') && b.titel >= TITLE_MIN,
+    check(b.screen === width && b.table && !b.cards && b.rows === everyDate && b.items === 0 && b.fits && b.tableWidth <= b.wrap + 0.5 && b.head.startsWith('Termin') && b.titel >= TITLE_MIN,
       `${width} px: the table (${b.rows} rows) fits the page, "Termin" is ${b.titel} px wide`, `${width} px (wanted: the table, no wider than the page, "Termin" at least ${TITLE_MIN} px): ${JSON.stringify(b)}`);
   }
+  // Only the form CSS shows is built; the other follows on paper and when the window crosses the breakpoint, without a reload.
+  const built = () => evaluate(`({ rows: document.querySelectorAll('#table tbody tr').length, cards: document.querySelectorAll('#table .cards .card').length })`);
+  await t.send('Emulation.setEmulatedMedia', { media: 'print' });
+  await waitFor(`document.querySelectorAll('#table .cards .card').length === ${everyDate}`, 'the cards to be built for paper');
+  await t.send('Emulation.setEmulatedMedia', { media: '' });
+  const paper = await built();
+  await band(820);
+  const narrow = await built();
+  await t.send('Emulation.setDeviceMetricsOverride', { width: 1100, height: 900, deviceScaleFactor: 1, mobile: false });
+  await waitFor(`document.querySelectorAll('#table tbody tr').length === ${everyDate}`, 'the rows to be built once the window is wide');
+  const widened = await built();
+  check(paper.rows === everyDate && paper.cards === everyDate && narrow.rows === 0 && narrow.cards === everyDate && widened.rows === everyDate && widened.cards === everyDate,
+    `the form not shown is built when it is needed: ${paper.cards} cards for paper, ${widened.rows} rows after widening an 820 px window`, `late forms: ${JSON.stringify({ paper, narrow, widened })}`);
   await t.send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false });
 
   // --- 9. stale data: three days later

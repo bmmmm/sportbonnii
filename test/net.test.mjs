@@ -2,7 +2,27 @@
 // robots.txt, per-host spacing, encoding sniff.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createNet, hostLooksPrivate, ipLooksPrivate, parseRobots, robotsAllows, NetError } from '../pipeline/net.mjs';
+import { createNet, hostLooksPrivate, ipLooksPrivate, parseRobots, robotsAllows, ruleMatches, limitNote, NetError } from '../pipeline/net.mjs';
+
+test('robots.txt patterns are walked, not compiled: wildcards, the end anchor, a hostile rule', () => {
+  const m = (path, pattern) => ruleMatches(path, pattern);
+  assert.equal(m('/events/list', '/events'), true, 'a prefix');
+  assert.equal(m('/a/x/b/y', '/a/*/b'), true);
+  assert.equal(m('/a/b', '/a/*/b'), false);
+  assert.equal(m('/index.php', '/*.php$'), true);
+  assert.equal(m('/index.php5', '/*.php$'), false);
+  assert.equal(m('/abc', '/abc$'), true);
+  assert.equal(m('/abcd', '/abc$'), false);
+  assert.equal(m('/ab', '/ab*b$'), false, 'the pieces do not overlap');
+  assert.equal(m('/abb', '/ab*b$'), true);
+  assert.equal(m('/a.b', '/a.b'), true);
+  assert.equal(m('/axb', '/a.b'), false, 'a dot is a dot');
+  assert.equal(m('/x', '*'), true);
+  assert.equal(m('/x', '$'), false);
+  // Compiled to a regular expression, this rule outlasts the run on this path.
+  assert.equal(m(`/${'a'.repeat(5000)}`, `/${'*a'.repeat(40)}*b`), false);
+  assert.equal(robotsAllows(parseRobots(`User-agent: *\nDisallow: /${'*a'.repeat(40)}*b\n`), `/${'a'.repeat(5000)}`), true);
+});
 
 const PUBLIC = async () => [{ address: '93.184.216.34', family: 4 }];
 
@@ -73,6 +93,18 @@ test('HTTP errors and non-web ports are reported', async () => {
   const strict = createNet(quiet({ fetchImpl: fakeFetch({}), httpsOnly: true }));
   await assert.rejects(strict.get('http://club.example/', { robots: false }), (e) => e.kind === 'blocked');
   await assert.rejects(strict.get('https://club.example:8443/', { robots: false }), (e) => e.kind === 'blocked');
+});
+
+test('a 429 names the limit it ran into, without the quota left, the wait or the partition key', async () => {
+  // live 2026-11-30, www.mytischtennis.de
+  const headers = { ratelimit: '"360-in-30min"; r=0; t=1565', 'ratelimit-policy': '"360-in-30min"; q=360; w=1800; pk=:Y2VlNTA0OWI3YjNh:', 'retry-after': '1565' };
+  const net = createNet(quiet({ fetchImpl: fakeFetch({
+    'https://tt.example/feed.ics': new Response('', { status: 429, statusText: 'Too Many Requests', headers }),
+    'https://plain.example/feed.ics': new Response('', { status: 429, statusText: 'Too Many Requests' }),
+  }) }));
+  await assert.rejects(net.get('https://tt.example/feed.ics', { robots: false }), (e) => e.message === 'HTTP 429 Too Many Requests (limit "360-in-30min"; q=360; w=1800)');
+  await assert.rejects(net.get('https://plain.example/feed.ics', { robots: false }), (e) => e.message === 'HTTP 429 Too Many Requests');
+  assert.equal(limitNote(new Headers({ 'ratelimit-policy': `x\u00e4\u0007${'y'.repeat(500)}` })).length, ' (limit )'.length + 80);
 });
 
 test('robots.txt: own group beats *, longest match wins, Allow wins ties, $ anchors', () => {

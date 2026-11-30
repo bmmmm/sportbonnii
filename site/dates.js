@@ -57,13 +57,6 @@ export function lastDayOfMonth(ym) {
   return iso(new Date(Date.UTC(y, m, 0)));
 }
 
-/** Whole days from a to b (b − a). */
-export function daysBetween(a, b) {
-  const [ya, ma, da] = parts(a);
-  const [yb, mb, db] = parts(b);
-  return Math.round((Date.UTC(yb, mb - 1, db) - Date.UTC(ya, ma - 1, da)) / 86_400_000);
-}
-
 /**
  * [from, to] (inclusive dates; to null = open) of a quick pick, always
  * starting today: heute, woche (to Sunday), monat (to the month's end), alle.

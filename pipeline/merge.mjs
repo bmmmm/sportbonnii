@@ -101,7 +101,31 @@ function pairing(title) {
   return sides.map((s) => s.replace(/[^\p{L}\p{N}]+/gu, ' ').trim());
 }
 
-function compatibleEvents(a, b) {
+// What tells two teams of one club apart, and what the token overlap cannot see (tokens under three characters
+// are dropped): a team number or an age group ("Herren 1" / "Herren 2", "U12" / "U14"), and the men's or the women's side.
+const TEAM_NUMBER = /^(?:\d{1,2}|[ivx]{1,3}|u\d{1,2}[mwx]?)$/;
+const MEN = new Set(['herren', 'manner', 'jungen', 'men', 'mens', 'mannlich']);
+const WOMEN = new Set(['damen', 'frauen', 'madchen', 'women', 'womens', 'weiblich']);
+function teamMarks(title) {
+  const words = fold(title).replace(/['’]/g, '').split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+  return {
+    numbers: new Set(words.filter((w) => TEAM_NUMBER.test(w))),
+    men: words.some((w) => MEN.has(w)),
+    women: words.some((w) => WOMEN.has(w)),
+  };
+}
+function differentTeams(a, b) {
+  const x = teamMarks(a);
+  const y = teamMarks(b);
+  if (x.numbers.size && y.numbers.size && ![...x.numbers].some((n) => y.numbers.has(n))) return true;
+  return (x.men && !x.women && y.women && !y.men) || (x.women && !x.men && y.men && !y.women);
+}
+
+function compatibleEvents(a, b, kinds) {
+  // Two league schedules of one club are two teams: the men's and the women's feed write the same pairing.
+  const [ownerA] = a.source.split('/');
+  if (ownerA === b.source.split('/')[0] && kinds?.get(a.source) === 'spiel' && kinds.get(b.source) === 'spiel') return false;
+  if (differentTeams(a.title, b.title)) return false;
   // A club-wide date is sonstiges in the club's own calendar but carries the
   // club's sports on a platform (model.mjs): within one club, sonstiges fits any sport.
   const general = a.sports.includes('sonstiges') || b.sports.includes('sonstiges');
@@ -129,8 +153,11 @@ function reconcile(e, known) {
   return { ...e, sports: sports.length ? sports : ['sonstiges'], club };
 }
 
-/** Drops cross-source duplicates; returns { events, dropped }. */
-export function dedupe(events, order) {
+/**
+ * Drops cross-source duplicates; returns { events, dropped }. `kinds` (optional) maps a source to its
+ * registry `kind`.
+ */
+export function dedupe(events, order, kinds = null) {
   const groups = new Map();
   for (const e of events) {
     if (!e.club) continue;
@@ -146,7 +173,7 @@ export function dedupe(events, order) {
       for (let j = i + 1; j < group.length; j++) {
         const lo = group[j];
         if (drop.has(lo.id) || lo.source === group[i].source) continue;
-        if (!compatibleEvents(group[i], lo)) continue;
+        if (!compatibleEvents(group[i], lo, kinds)) continue;
         if (tokenOverlap(group[i].title, lo.title) >= 0.5) drop.add(lo.id);
       }
     }
@@ -161,11 +188,12 @@ export function dedupe(events, order) {
  * the server answered 304). previous: { events, status } | null. order: Map
  * sourceKey → registry position. window: { from, to }. today: 'YYYY-MM-DD'
  * (Berlin). known: { sportIds, clubIds } (Sets) — previous events are
- * re-checked against today's registry.
+ * re-checked against today's registry. kinds: Map sourceKey → the source's
+ * registry `kind` (optional, for dedup).
  * Returns { events, status, warnings, dropped, allFailed, news } where news
  * maps a fetched source to { added, modified, unchanged? } for the summary.
  */
-export function mergeRun({ results, previous, order, window, today, known }) {
+export function mergeRun({ results, previous, order, window, today, known, kinds = null }) {
   // Last run's events may name a source, sport or club the registry no longer has.
   const prevEvents = (previous?.events ?? []).filter((e) => results.has(e.source)).map((e) => reconcile(e, known)).filter(Boolean);
   const prevStatus = previous?.status ?? {};
@@ -180,6 +208,7 @@ export function mergeRun({ results, previous, order, window, today, known }) {
   const draft = new Map(); // sourceKey → { state, since, events, validators, error, unchanged }
   const kept = [];
   const warnings = [];
+  const expired = []; // retention warnings: true only when the run is not an all-failed one
   let fetched = 0;
   let failed = 0;
   for (const [key, r] of results) {
@@ -214,7 +243,7 @@ export function mergeRun({ results, previous, order, window, today, known }) {
     if (FAILED.has(state)) {
       failed++;
       events = daysBetween(since, today) <= RETENTION_DAYS ? old : [];
-      if (!events.length && old.length) warnings.push(`${key}: failing since ${since}, its ${old.length} previous events dropped`);
+      if (!events.length && old.length) expired.push(`${key}: failing since ${since}, its ${old.length} previous events dropped`);
     } else if (state === 'partial') {
       const byId = new Map(old.map((e) => [e.id, e]));
       for (const e of events) byId.set(e.id, e);
@@ -261,14 +290,19 @@ export function mergeRun({ results, previous, order, window, today, known }) {
   };
 
   if (fetched > 0 && failed === fetched && prevEvents.length) {
-    warnings.push(`all ${fetched} sources failed — kept the previous ${prevEvents.length} events unchanged`);
+    // Nothing answered, so nothing is dropped, not even past the retention — but for a source switched off
+    // in this very run. The status counts what is published.
+    const events = prevEvents.filter((e) => inWindow(e) && draft.get(e.source).state !== 'disabled').sort(compareEvents);
+    for (const [key, d] of draft) d.events = events.filter((e) => e.source === key);
+    warnings.push(`all ${fetched} sources failed — kept the previous ${events.length} events unchanged`);
     const { status, news } = finish(new Map());
-    return { events: [...prevEvents].filter(inWindow).sort(compareEvents), status, warnings, dropped: 0, allFailed: true, news };
+    return { events, status, warnings, dropped: 0, allFailed: true, news };
   }
+  warnings.push(...expired);
 
   const unique = new Map();
   for (const e of kept) if (!unique.has(e.id)) unique.set(e.id, e);
-  const { events, dropped } = dedupe([...unique.values()], order);
+  const { events, dropped } = dedupe([...unique.values()], order, kinds);
   const published = new Map();
   for (const e of events) (published.get(e.source) ?? published.set(e.source, []).get(e.source)).push(e);
   const { status, news } = finish(published);

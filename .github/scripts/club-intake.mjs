@@ -16,6 +16,12 @@
 // 10 s and 2 MB each) and validates the patched
 // registry. It writes $RUNNER_TEMP/intake.json and exits 0 unless it broke.
 //
+// A detected address (a calendar the club's page links, a Google embed) is
+// held to the same rules as a typed one before it is stored. A check that
+// broke still answers: publish finds no result and says so on the issue.
+// A suggestion that no longer passes closes the pull request an earlier
+// version of it opened.
+//
 // publish rebuilds the branch intake/issue-<n> from main with validate's
 // files (each path checked against PUBLISH_PATH), opens or updates the PR,
 // and comments the result on the issue — user text only ever inside a code
@@ -29,11 +35,11 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import {
-  validateRegistry, readRegistry, canonicalJson, canonicalClubs, departmentConflict, nameKey, siteOf, DISTRICTS, REGISTRY_DIR,
+  validateRegistry, readRegistry, canonicalJson, canonicalClubs, departmentConflict, nameKey, siteOf, mixedScript, DISTRICTS, REGISTRY_DIR,
 } from '../../pipeline/registry.mjs';
 import { renderOverview } from '../../pipeline/overview.mjs';
 import { detectSource, sourceSnippet, webcalToHttps } from '../../pipeline/detect.mjs';
-import { createNet } from '../../pipeline/net.mjs';
+import { createNet, hostLooksPrivate } from '../../pipeline/net.mjs';
 
 export const FIELDS = {
   name: 'Vereinsname',
@@ -48,6 +54,11 @@ export const FIELDS = {
 export const UNKNOWN_DISTRICT = 'Weiß nicht';
 export const LABEL_NEEDS_INFO = 'needs-info';
 const MAX_NAME = 80;
+// What a comment lists: GitHub refuses a body over 65 536 characters, and nobody reads fifty problems.
+const MAX_PROBLEMS = 12;
+const MAX_PROBLEM = 400;
+export const MAX_COMMENT = 60_000;
+export const CHECK_FAILED = 'Danke für den Vorschlag! Die automatische Prüfung ist diesmal nicht durchgelaufen – das liegt nicht an dir. Das Projekt sieht sich den Vorschlag von Hand an.';
 
 /** `### Label` sections of an issue-form body → { label: text }; "_No response_" is empty. */
 export function parseIssueForm(body) {
@@ -87,6 +98,7 @@ function nameFits(text, subject, problems) {
   if (text.length > MAX_NAME) problems.push(`${subject} ist länger als ${MAX_NAME} Zeichen.`);
   else if (/[@`<>{}[\]\\|#*_~]/.test(text)) problems.push(`${subject} enthält Zeichen, die in einem Namen nicht vorkommen (@ \` < > { } [ ] \\ | # * _ ~).`);
   else if (INVISIBLE.test(text)) problems.push(`${subject} enthält unsichtbare Zeichen (Steuer- oder Formatzeichen) – bitte neu eintippen.`);
+  else if (mixedScript(text)) problems.push(`${subject} mischt lateinische mit kyrillischen oder griechischen Buchstaben – bitte neu eintippen.`);
   else return true;
   return false;
 }
@@ -202,8 +214,12 @@ export async function buildEntry(form, { clubsDoc, sportsDoc, detect }) {
   const feedUrl = calendarUrl ? formUrl(webcalToHttps(calendarUrl), 'Die Kalender-Adresse', ['https:'], problems) : null;
   if (feedUrl) {
     detection = await detect(feedUrl);
-    if (detection.ok) sources.push(sourceSnippet(detection));
-    else problems.push(`Unter der Kalender-Adresse wurde kein lesbarer Kalender gefunden: ${detection.diagnosis}`);
+    if (detection.ok) {
+      // What detection found on the page (a linked export, an embed) is foreign text like the form's own.
+      const found = detection.url === feedUrl ? feedUrl : formUrl(String(detection.url ?? ''), 'Die erkannte Kalender-Adresse', ['https:'], problems);
+      if (found && hostLooksPrivate(found)) problems.push('Die erkannte Kalender-Adresse zeigt auf ein internes Netz.');
+      else if (found) sources.push(sourceSnippet({ ...detection, url: found }));
+    } else problems.push(`Unter der Kalender-Adresse wurde kein lesbarer Kalender gefunden: ${detection.diagnosis}`);
   }
 
   const club = {
@@ -230,9 +246,15 @@ export function renderComment(result) {
     else lines.push('', 'Ohne Kalender-Adresse erscheint der Verein im Verzeichnis, aber noch ohne Termine.');
     lines.push('', 'Die Aufnahme prüft und übernimmt das Projekt von Hand.');
   } else {
-    lines.push('Danke für den Vorschlag! Bevor daraus ein Eintrag werden kann, fehlt noch etwas:', '', quoted(result.problems.map((p) => `- ${p}`).join('\n')), '', 'Bitte bearbeite das Issue (oben „…" → „Edit"); die Prüfung läuft dann von selbst noch einmal.');
+    const cut = (p) => (p.length > MAX_PROBLEM ? `${[...p].slice(0, MAX_PROBLEM - 1).join('')}…` : p);
+    const listed = result.problems.slice(0, MAX_PROBLEMS).map((p) => `- ${cut(p)}`);
+    const rest = result.problems.length - listed.length;
+    if (rest > 0) listed.push(`- … und ${rest} ${rest === 1 ? 'weiterer Punkt' : 'weitere Punkte'}.`);
+    lines.push('Danke für den Vorschlag! Bevor daraus ein Eintrag werden kann, fehlt noch etwas:', '', quoted(listed.join('\n')), '', 'Bitte bearbeite das Issue (oben „…" → „Edit"); die Prüfung läuft dann von selbst noch einmal.');
   }
-  return lines.join('\n');
+  const text = lines.join('\n');
+  // Out of reach with the caps above; a body GitHub would refuse must still not cost the answer.
+  return text.length > MAX_COMMENT ? CHECK_FAILED : text;
 }
 
 /**
@@ -290,14 +312,33 @@ export function publishableFiles(files) {
   return files;
 }
 
+/** The gh calls of an outcome that opens no pull request; `call` is gh (injected in tests). */
+export async function answerWithoutPr(result, { repo, call = gh }) {
+  const n = String(result?.number);
+  if (!/^\d+$/.test(n)) throw new Error('issue number missing');
+  // validate left no result (it broke or ran out of time): the issue still gets an answer.
+  if (result.failed) {
+    await call(['issue', 'comment', n, '--repo', repo, '--body-file', '-'], CHECK_FAILED);
+    return 'failed';
+  }
+  await call(['issue', 'comment', n, '--repo', repo, '--body-file', '-'], result.comment);
+  await call(['issue', 'edit', n, '--repo', repo, '--add-label', LABEL_NEEDS_INFO]);
+  // An earlier version of the suggestion may have opened a pull request: it no longer stands for the issue.
+  try {
+    const open = JSON.parse(await call(['pr', 'list', '--repo', repo, '--head', `intake/issue-${n}`, '--state', 'open', '--json', 'number']));
+    for (const pr of open) {
+      await call(['pr', 'close', String(pr.number), '--repo', repo, '--comment', `Der Vorschlag in #${n} wurde geändert und besteht die Prüfung nicht mehr.`]);
+    }
+  } catch (e) {
+    console.error(`could not close the open pull request: ${e.message}`);
+  }
+  return 'needs-info';
+}
+
 export async function publish(result, { repo }) {
   const n = String(result.number);
   if (!/^\d+$/.test(n)) throw new Error('issue number missing');
-  if (!result.ok) {
-    await gh(['issue', 'comment', n, '--repo', repo, '--body-file', '-'], result.comment);
-    await gh(['issue', 'edit', n, '--repo', repo, '--add-label', LABEL_NEEDS_INFO]);
-    return 'needs-info';
-  }
+  if (result.failed || !result.ok) return answerWithoutPr(result, { repo });
   const files = publishableFiles(result.files);
   const branch = `intake/issue-${n}`;
   const main = await ghJson(['api', `repos/${repo}/git/ref/heads/main`]);
@@ -342,8 +383,14 @@ async function main(mode) {
     await writeFile(out, JSON.stringify(result, null, 2));
     console.log(result.ok ? `ok: ${result.club.id}` : `needs info: ${result.problems.length} problem(s)`);
   } else if (mode === 'publish') {
-    const result = JSON.parse(await readFile(out, 'utf8'));
+    let result;
+    try {
+      result = JSON.parse(await readFile(out, 'utf8'));
+    } catch {
+      result = { failed: true, number: Number(process.env.ISSUE_NUMBER) };
+    }
     console.log(await publish(result, { repo: process.env.REPO }));
+    if (result.failed) process.exitCode = 1;
   } else {
     console.error('usage: club-intake.mjs validate|publish');
     process.exitCode = 2;

@@ -189,7 +189,6 @@ export function renderCalendar(container, opts) {
       if (cell.date === ctx.today) b.classList.add('today');
       if (cell.date < ctx.today) b.classList.add('past');
       if (cell.date === selected) b.classList.add('selected');
-      if (list.length) b.classList.add('has-events');
       b.setAttribute('aria-pressed', String(cell.date === selected));
       b.setAttribute('aria-label', `${formatLongDate(cell.date)}${cell.date === ctx.today ? ' (heute)' : ''}: ${list.length ? `${list.length} ${list.length === 1 ? 'Termin' : 'Termine'}` : 'keine Termine'}`);
       b.append(el('span', 'cal-num', String(Number(cell.date.slice(8)))));
@@ -260,7 +259,6 @@ function agenda(events, ctx, { single, ym } = {}) {
   for (const day of [...groups.keys()].sort()) {
     if (!single) {
       const h = el('h4', 'day-heading');
-      h.id = `tag-${day}`;
       if (day === ctx.today) h.append(el('span', 'rel', 'Heute'));
       h.append(document.createTextNode(formatLongDate(day)));
       box.append(h);

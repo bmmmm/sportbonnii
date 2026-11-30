@@ -6,9 +6,16 @@ updates:
       interval: monthly
     cooldown:
       default-days: 3
+    # Two pull requests: the actions tests.yml runs itself are proven by its
+    # run before the fleet's automerge takes them. The three Pages actions run
+    # in no check, only in the deploy — tests.yml holds their pull request
+    # for a review (job deploy-actions).
     groups:
+      deploy:
+        patterns: ['actions/configure-pages', 'actions/upload-pages-artifact', 'actions/deploy-pages']
       actions:
         patterns: ['*']
+        exclude-patterns: ['actions/configure-pages', 'actions/upload-pages-artifact', 'actions/deploy-pages']
     commit-message:
       prefix: chore(deps)
     labels:

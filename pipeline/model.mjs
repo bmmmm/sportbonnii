@@ -11,7 +11,7 @@
 // kind (match, training, event) from title and tags, and for a match whether
 // it is a home game.
 import { createHash } from 'node:crypto';
-import { MAX_TITLE, MAX_DESCRIPTION } from './contract.mjs';
+import { MAX_TITLE, MAX_DESCRIPTION, MAX_LOCATION, MAX_URL } from './contract.mjs';
 import { toBerlinIso, berlinDate, addDays, berlinMidnight } from './tz.mjs';
 import { safeHttpUrl } from './text.mjs';
 import { venueIndex } from '../site/venue.js';
@@ -49,7 +49,8 @@ export function fold(s) {
 /** Cut to `max` characters at a word boundary when one is near, with an ellipsis. */
 export function clip(text, max) {
   if (text.length <= max) return text;
-  const cut = text.slice(0, max - 1);
+  // Never half a character: a cut inside a surrogate pair would leave a lone surrogate.
+  const cut = text.slice(0, max - 1).replace(/[\uD800-\uDBFF]$/, '');
   const space = cut.lastIndexOf(' ');
   return (space > max * 0.6 ? cut.slice(0, space) : cut).replace(/[\s,;:.–-]+$/, '') + '…';
 }
@@ -87,6 +88,9 @@ const FILLER = /^(der|die|das|dem|den|am|an|im|beim)$/i;
 // "in Kooperation mit …", "in Zusammenarbeit …": an abstract noun names no place (Grafschaft is one).
 const ABSTRACT = /(ung|heit|keit|(?<!graf)schaft|arbeit|tion|ment|ismus)$/;
 const VENUE_WORD = /(halle|platz|park|stadion|zentrum|schule|arena|hallenbad|freibad|schwimmbad)$/;
+// "Pokalspiel in Runde 2", "Meisterschaft in Einzel und Doppel", "Turnier in Präsenz": a capitalised noun, no place.
+const NO_PLACE = new Set(['runde', 'einzel', 'doppel', 'mixed', 'prasenz', 'gruppe', 'klasse', 'liga', 'staffel', 'teams',
+  'etappe', 'saison', 'bestform', 'eigener', 'zwei', 'drei', 'vier', 'kooperation', 'serie', 'folge', 'teil']);
 const BONN_PLACES = ['Bonn', 'Bad Godesberg', 'Godesberg', 'Beuel', 'Hardtberg', 'Duisdorf', 'Tannenbusch',
   'Rheinaue', 'Oberkassel', 'Geislar', 'Kessenich', 'Endenich', 'Poppelsdorf', 'Mehlem', 'Plittersdorf',
   'Friesdorf', 'Dottendorf', 'Lengsdorf', 'Ippendorf', 'Röttgen', 'Venusberg', 'Holzlar', 'Pützchen', 'Vilich',
@@ -117,9 +121,14 @@ const GEGEN_TEAM = new RegExp('(?:^|\\s)gegen\\s+(?:\\S+\\s+)?(?:\\d(?!\\d*(?:(?
 const TEAM_GEGEN = /(?:^|\s)(?:herren|damen|frauen|manner|jugend|mannschaft|team|senioren|u\d{1,2}[mwx]?)\s+gegen\s/;
 
 // A meeting place for a group is a social date, not a training ("Lauftreff" is one).
-const SOCIAL_TREFF = ['jugendtreff', 'seniorentreff', 'elterntreff'];
+const SOCIAL_TREFF = ['treff', 'jugendtreff', 'seniorentreff', 'elterntreff', 'vereinstreff', 'mitgliedertreff', 'helfertreff'];
 // The card game, alone or in a compound ("Preisskat", "Skatturnier") — not "Skate", "Skating", "Muskat".
 const SKAT = /(?<!mu)skat(?![ei])/;
+
+// A word ending in -spiel is a match ("Heimspiel", not "Beispiel"); the bare word is one too, but not as one of
+// a pair ("Sport, Spiel und Spaß", "Spiel- und Sportfest", "Spaß & Spiel").
+const COMPOUND_SPIEL = /\p{L}(?<!bei)spiele?(?![\p{L}\p{N}])/u;
+const BARE_SPIEL = /(?<![\p{L}\p{N}])(?<!(?:und|&|\+)\s{1,3})spiele?(?![\p{L}\p{N}])(?!-?\s{0,3}(?:und(?![\p{L}\p{N}])|&|\+))/u;
 
 // "1. Damen – RTHC Leverkusen": a numbered team, then an opponent after a dash.
 const TEAM_VS = /\b\d\.\s?(damen|herren|frauen|manner|mannschaft)\b.*\s[–-]\s/;
@@ -135,13 +144,14 @@ export function eventKind(title, tags = [], source = null) {
   if (t.includes('training') || t.includes('practice') || ['gym', 'activate', 'sportshall'].some((w) => hasWhole(t, w))
     || (t.match(/\p{L}*treff(?![\p{L}\p{N}])/gu) ?? []).some((w) => !SOCIAL_TREFF.includes(w))
     || hasWordStart(t, 'tryout') || hasWordStart(t, 'try-out')) return 'training';
-  // A celebration, a trophy handover, a board or a card game is no match, whatever else the title says
+  // A celebration, a trophy handover, a briefing, a party, a board or a card game is no match, whatever else the title says
   // ("Wir feiern … – Jubiläumsspiel" is still one: a word ending in -spiel outweighs the verb, a bare "Spiel" not).
   if (hasWordEnd(t, 'feier') || (hasWhole(t, 'feiern') && !/\p{L}spiel(?![\p{L}\p{N}])/u.test(t))
-    || ['feierstunde', 'ubergabe', 'brettspiel', 'game night', 'doppelkopf'].some((w) => t.includes(w)) || SKAT.test(t)) return 'veranstaltung';
-  if (hasWordEnd(t, 'spiel') || hasWordEnd(t, 'spiele')
+    || ['feierstunde', 'ubergabe', 'besprechung', 'brettspiel', 'game night', 'doppelkopf'].some((w) => t.includes(w))
+    || hasWordEnd(t, 'party') || SKAT.test(t)) return 'veranstaltung';
+  if (COMPOUND_SPIEL.test(t) || BARE_SPIEL.test(t)
     || ['spieltag', 'turnier', 'tourney', 'meisterschaft', 'championship', 'pokal', 'wettkampf', 'regatta', 'ligatermin'].some((w) => t.includes(w))
-    || hasWordEnd(t, 'liga') || hasWordEnd(t, 'finale') || ['vs', 'derby', 'cup', 'game', 'match', 'friendly'].some((w) => hasWhole(t, w))
+    || hasWordEnd(t, 'liga') || hasWordEnd(t, 'finale') || ['vs', 'derby', 'cup', 'game', 'match', 'friendly', 'friendlies'].some((w) => hasWhole(t, w))
     || TEAM_VS.test(t) || GEGEN_TEAM.test(t) || TEAM_GEGEN.test(t)) return 'spiel';
   return source?.kind ?? 'veranstaltung';
 }
@@ -149,6 +159,8 @@ export function eventKind(title, tags = [], source = null) {
 // A pairing "Home - Away" / "Home vs. Away" / "Home : Away"; league feeds write the host first.
 const PAIR_SEP = /\s(?:[-–—:]|vs\.?)\s/g;
 const BARE_HYPHEN = /(?<=[\p{L}\p{N}.])-(?=\p{L})/gu;
+// What a feed puts before or after the pairing: the matchday, the round, the competition.
+const PAIR_LABEL = /spieltag|pokal|liga|league|finale|runde|cup|bbl|meisterschaft|play-?off|testspiel|freundschaftsspiel/;
 
 /**
  * The club's side in a pairing title: true when only the part before a
@@ -160,8 +172,12 @@ const BARE_HYPHEN = /(?<=[\p{L}\p{N}.])-(?=\p{L})/gu;
 function pairingSide(title, club) {
   const names = [club?.name, ...(club?.aliases ?? [])].filter(Boolean).map(fold);
   if (!names.length) return null;
-  const t = fold(title);
   const named = (s) => names.some((n) => hasWhole(s, n));
+  // "3. Spieltag - Bonner SC - Fortuna Köln", "A vs. B - easyCredit BBL": a label at either end is no side.
+  const parts = fold(title).split(PAIR_SEP);
+  while (parts.length > 2 && PAIR_LABEL.test(parts[0]) && !named(parts[0])) parts.shift();
+  while (parts.length > 2 && PAIR_LABEL.test(parts.at(-1)) && !named(parts.at(-1))) parts.pop();
+  const t = parts.join(' - ');
   const spaced = [...t.matchAll(PAIR_SEP)];
   for (const m of spaced.length ? spaced : [...t.matchAll(BARE_HYPHEN)]) {
     const before = named(t.slice(0, m.index));
@@ -207,7 +223,8 @@ export function homeGame(title, location, club, kind) {
       if (p) return AMBIGUOUS_PLACES.includes(p) && !clubNames(club, p) ? null : true;
       if (!FILLER.test(ws[i]) && !VENUE_WORD.test(fold(ws[i]))) break;
     }
-    if (/^\p{Lu}/u.test(phrase) && !VENUE_WORD.test(fold(ws[0])) && !ABSTRACT.test(fold(ws[0]))) return false;
+    if (/^\p{Lu}/u.test(phrase) && !VENUE_WORD.test(fold(ws[0])) && !ABSTRACT.test(fold(ws[0]))
+      && !NO_PLACE.has(fold(ws[0]).replace(/[^\p{L}]+$/u, ''))) return false;
   }
   return null;
 }
@@ -249,7 +266,8 @@ export function tidyLocation(text) {
   const out = [];
   for (const p of parts) {
     if (LOCATION_NOISE.test(p)) continue;
-    if (out.some((q) => fold(q) === fold(p) || fold(q).includes(fold(p)))) continue;
+    // A part that another one already says, as whole words: "Bonn" after "53113 Bonn", not after "Bonner Talweg 5".
+    if (out.some((q) => fold(q) === fold(p) || hasWhole(fold(q), fold(p)))) continue;
     out.push(p);
   }
   for (let i = 0; i < out.length - 1; i++) {
@@ -259,7 +277,7 @@ export function tidyLocation(text) {
   const kept = out.filter((p, i) => !/^\d{5}$/.test(p) || out.length === 1 || i === 0);
   out.length = 0;
   out.push(...kept);
-  return out.slice(0, 5).join(', ') || null;
+  return clip(out.slice(0, 5).join(', '), MAX_LOCATION) || null;
 }
 
 /**
@@ -289,9 +307,22 @@ function sportsByTags(tags, tagMap) {
 const COMPOUND_KEYWORD_FROM = 8;
 const NEVER_IN_COMPOUND = new Set(['marathon']);
 
-function sportsByKeywords(text, keywords) {
-  const inCompound = (k) => k.length >= COMPOUND_KEYWORD_FROM && !NEVER_IN_COMPOUND.has(k);
-  return keywords.filter(({ k }) => (inCompound(k) ? text.includes(k) : hasWordStart(text, k))).map(({ sport }) => sport);
+// Short stems that end a compound of their own sport ("Kinderschwimmen", "Sportklettern", "Kinderturnen").
+const ALSO_IN_COMPOUND = new Set(['schwimm', 'kletter', 'turnen', 'boulder']);
+// A run by any name ("Silvesterlauf", "Firmenlauf") — but for the words that only end in -lauf.
+const LAUF_END = /(?<!(?:ab|ver|auf|zu|ein|um|an|durch|probe|test|kreis|zeit|lebens|wasser|aus|vor|uber))lauf(?![\p{L}\p{N}])/;
+// Before the keywords are read: another sport written apart, and words that only look like one.
+const SPORT_PHRASES = [
+  [/tisch[- ]tennis|table tennis/g, 'tischtennis'],
+  [/walking football/g, 'gehfussball'],
+  [/boxenstopp|lauf(?:bahn|zeit|werk)/g, ' '],
+];
+
+function sportsByKeywords(folded, keywords) {
+  const text = SPORT_PHRASES.reduce((t, [from, to]) => t.replace(from, to), folded);
+  const inCompound = (k) => ALSO_IN_COMPOUND.has(k) || (k.length >= COMPOUND_KEYWORD_FROM && !NEVER_IN_COMPOUND.has(k));
+  return keywords.filter(({ k }) => (inCompound(k) ? text.includes(k) : hasWordStart(text, k) || (k === 'lauf' && LAUF_END.test(text))))
+    .map(({ sport }) => sport);
 }
 
 const uniqueInOrder = (ids, order) => [...new Set(ids)].sort((a, b) => order.get(a) - order.get(b));
@@ -304,7 +335,9 @@ export function clubByAlias(ctx, ...texts) {
 
 // A title that calls the date off ("Training fällt aus", "Cancelled!", "POSTPONED to 2027: …") marks it
 // cancelled; the page strikes it. "Postponed from …" is the new date, which takes place.
-const CALLED_OFF = /(?<![\p{L}\p{N}])(?:fallt aus|entfallt|abgesagt|cancell?ed|postponed(?!\W*from))(?![\p{L}\p{N}])/u;
+// The split verb takes up to five words between its halves ("fällt wegen Hallensperrung aus"), none of them "nicht".
+const CALLED_OFF = new RegExp('(?<![\\p{L}\\p{N}])(?:fallt\\s+(?:(?!nicht(?![\\p{L}\\p{N}]))[^\\s.!?]+\\s+){0,5}aus|entfallt|abgesagt|ausgefallen'
+  + '|kein training|cancell?ed|postponed(?!\\W*from))(?![\\p{L}\\p{N}])|ausfall(?![\\p{L}\\p{N}])', 'u');
 // … unless that very phrase says the opposite or looks back ("entfällt nicht", "ursprünglich abgesagt").
 const NOT_CALLED_OFF = /\b(?:entfallt nicht|nicht abgesagt|ursprunglich abgesagt|(?:not|nicht) (?:cancell?ed|postponed))\b/g;
 const calledOff = (t) => CALLED_OFF.test(t.replace(NOT_CALLED_OFF, ' '));
@@ -402,10 +435,14 @@ export function normalizeEvent(raw, { owner, kind: ownerKind, source, ctx, windo
   if (!sports.length) sports = ['sonstiges'];
 
   let description = clip(String(raw.description ?? '').replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim(), MAX_DESCRIPTION) || null;
-  let url = safeHttpUrl(raw.url) ?? null;
+  const linkOf = (value) => {
+    const u = safeHttpUrl(value);
+    return u && u.length <= MAX_URL ? u : null;
+  };
+  let url = linkOf(raw.url);
   // A description that is nothing but a link (Google calendars do this) is the event's link.
   if (description && /^https?:\/\/\S+$/.test(description)) {
-    url ??= safeHttpUrl(description);
+    url ??= linkOf(description);
     description = null;
   }
   const location = tidyLocation(raw.location);
