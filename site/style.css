@@ -289,7 +289,8 @@ body:not(.is-ready):not(.is-failed) #main { min-height: 100vh; }
 .segmented button:hover { color: var(--ink); background: color-mix(in srgb, var(--sheet) 60%, transparent); }
 .segmented button[aria-pressed="true"] { background: var(--ink); color: var(--on-ink); font-weight: 650; }
 
-@media (max-width: 900px) {
+/* The five ranges need some 33rem: beside club and search only once both keep room for their text. */
+@media (max-width: 1179px) {
   .filter-row { grid-template-columns: 1fr 1fr; }
   .field-zeit { grid-column: 1 / -1; }
 }
@@ -305,6 +306,8 @@ body:not(.is-ready):not(.is-failed) #main { min-height: 100vh; }
   .segmented { display: flex; }
   .ort-field .segmented, .alter-field .segmented, .field-zeit .segmented { justify-self: stretch; }
   .segmented button { flex: 1; padding-inline: 6px; }
+  /* Five ranges do not fit a phone's width on one line each: a long one breaks after its first word. */
+  .field-zeit .segmented button { flex: 1 1 auto; white-space: normal; line-height: 1.15; }
 }
 
 /* --- view bar: the views as lines on the floor ---------------------------------------- */

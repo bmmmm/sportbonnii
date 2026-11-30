@@ -45,6 +45,8 @@ test('the default range is this week: "alle" is spelled out, a link without a ra
   assert.equal(formatHash(state({ zeit: 'alle' })), '#zeit=alle');
   assert.equal(formatHash(state({ zeit: 'woche' })), '', 'the default range leaves no hash');
   assert.equal(parseHash('#zeit=alle', known).zeit, 'alle');
+  assert.equal(formatHash(state({ zeit: 'naechster-monat' })), '#zeit=naechster-monat');
+  assert.equal(parseHash('#zeit=naechster-monat', known).zeit, 'naechster-monat');
   assert.equal(parseHash('#sport=rugby', known).zeit, 'woche', 'old links open on this week too (accepted)');
   const view = applyFilters(events, state({}), ctx);
   assert.deepEqual(titles(view).sort(), ['Heimspiel gegen RK Heusenstamm', 'Kreisliga A: BSV Roleber – SV Beuel 06', 'Kreisliga B: BSV Roleber II – TuS Pützchen'], 'the default view: this week\'s home games, the youth teams\' not among them');
@@ -92,6 +94,9 @@ test('filters: sport (any of), club, words, time range from today', () => {
   assert.ok(week.every((e) => eventDays(e)[0] <= '2026-10-18') && week.length > 0);
   const month = applyFilters(events, every({ zeit: 'monat' }), ctx);
   assert.ok(month.some((e) => e.title === 'Critical Mass Bonn') && !month.some((e) => e.title === 'Jahreshauptversammlung'));
+  const next = applyFilters(events, every({ zeit: 'naechster-monat' }), ctx);
+  assert.ok(next.length > 0 && next.every((e) => overlaps(e, '2026-11-01', '2026-11-30')), 'next month: the dates touching November');
+  assert.ok(next.some((e) => e.title === 'Jahreshauptversammlung') && !next.some((e) => eventDays(e)[1] < '2026-11-01'), 'none of what ends in October');
   assert.equal(applyFilters(events, every({}), ctx, { skipTime: true }).length, events.length);
 });
 
@@ -158,6 +163,10 @@ test('dates: ranges, days and German formatting from string parts', () => {
   assert.deepEqual(rangeFor('woche', '2026-10-18'), ['2026-10-18', '2026-10-18']);
   assert.deepEqual(rangeFor('monat', '2026-02-10'), ['2026-02-10', '2026-02-28']);
   assert.deepEqual(rangeFor('alle', '2026-10-14'), ['2026-10-14', null]);
+  assert.deepEqual(rangeFor('monat', '2026-11-30'), ['2026-11-30', '2026-11-30'], 'on a month\'s last day „Dieser Monat“ is today alone');
+  assert.deepEqual(rangeFor('naechster-monat', '2026-11-30'), ['2026-12-01', '2026-12-31'], '„Nächster Monat“ is the whole next month');
+  assert.deepEqual(rangeFor('naechster-monat', '2026-12-15'), ['2027-01-01', '2027-01-31'], 'across the year');
+  assert.deepEqual(rangeFor('naechster-monat', '2027-01-31'), ['2027-02-01', '2027-02-28']);
   assert.equal(weekdayIndex('2026-10-19'), 0);
   assert.equal(addMonths('2026-12', 1), '2027-01');
   assert.equal(lastDayOfMonth('2028-02'), '2028-02-29');
