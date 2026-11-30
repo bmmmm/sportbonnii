@@ -22,7 +22,7 @@
 // cards, the agenda and the subscribe panel within the screen; 820 px shows
 // cards, 1000 and 1100 px the table with at least 200 px for its titles, none
 // of them wider than the page; „Auch in Bonn“ stands above the list from the
-// first paint on, at 320 px too; an <img onerror> title stays text; the .ics download
+// first paint on, at 320 px too, its entries sharing the row's width above 640 px; an <img onerror> title stays text; the .ics download
 // carries exactly the shown dates; the stale banner appears after 48 h; the
 // club directory, the footer's „Quellen“ lands on its sources; the tabs open
 // on Enter, so the arrow keys pass the Karte without a tile; the map: no tile
@@ -954,7 +954,7 @@ try {
     o.disconnect();
     window.__firstPaint = ${placed};
   }).observe(document, { attributes: true, subtree: true, attributeFilter: ['class'] });` })).identifier;
-  for (const width of [320, 390, 820, 1000, 1100]) {
+  for (const width of [320, 390, 820, 1000, 1100, 1280]) { // 1280: the first width here at which the row has room for more entries than there are
     await t.send('Emulation.setDeviceMetricsOverride', width < 600 ? { width, height: 844, deviceScaleFactor: 2, mobile: true } : { width, height: 900, deviceScaleFactor: 1, mobile: false });
     await open();
     await settle();
@@ -968,6 +968,9 @@ try {
         // An entry's own text never spills out of it; the entries stand within the screen, or — one row on a phone — within the row that scrolls.
         spilt: items.filter((a) => a.scrollWidth > a.clientWidth + 1 || a.scrollHeight > a.clientHeight + 1).length,
         out: items.filter((a) => { const q = a.getBoundingClientRect(); return q.left < -1 || q.right > w + 1; }).length,
+        // Wider than a phone the entries share the row: a third of it each, from 1000 px all in one row with no room left over (but for entries at their cap of 22rem).
+        widths: items.map((a) => Math.round(a.getBoundingClientRect().width)), third: Math.round((row.clientWidth - 16) / 3), cap: 22 * parseFloat(getComputedStyle(document.documentElement).fontSize),
+        free: Math.round(row.getBoundingClientRect().right - Math.max(...items.map((a) => a.getBoundingClientRect().right))),
         rows: tops.size, scrolls: row.scrollWidth > row.clientWidth + 1, firstIn: items[0].getBoundingClientRect().left >= 0 && items[0].getBoundingClientRect().right <= w + 1,
         order: before(document.getElementById('filters') ?? document.querySelector('.filters'), box) && before(document.getElementById('result'), box) && before(box, document.getElementById('table')),
         above: r.bottom <= list.top + 1 && r.top >= document.querySelector('.view-bar').getBoundingClientRect().bottom - 1, height: Math.round(r.height),
@@ -975,10 +978,13 @@ try {
         first: window.__firstPaint, now: ${placed} }; })()`);
     const first = wantAlso[0];
     const phone = width <= 640;
+    const shared = phone || (width >= 1000
+      ? strip.rows === 1 && (strip.free <= 1 || strip.widths.every((w) => w >= strip.cap - 1))
+      : strip.rows <= 2 && strip.widths.every((w) => Math.abs(w - strip.third) <= 1));
     check(!strip.hidden && strip.tag === 'aside' && !strip.live && strip.title === 'Auch in Bonn' && strip.labelled && strip.sports.join() === wantAlso.map((x) => x.sport).join() && strip.sports.length > 0 && strip.coloured && strip.links
       && strip.texts[0][0] === ctx.sportsById.get(first.sport).label && strip.texts[0][1] === first.event.title && strip.texts[0][2].includes(ctx.clubsById.get(first.event.club)?.name ?? '')
-      && strip.spilt === 0 && (phone ? strip.rows === 1 && strip.firstIn : strip.out === 0 && !strip.scrolls) && strip.order && strip.above && !strip.overflow,
-    `${width} px: „Auch in Bonn“ names ${strip.sports.length} sports (${strip.sports.join(', ')}) above the list and after the count, rarest first, ${phone ? `one row${strip.scrolls ? ' that scrolls in itself' : ''}` : `${strip.rows} row(s) within the screen`}, ${strip.height} px high, the page not wider than the screen`, `${width} px also: ${JSON.stringify(strip)}`);
+      && strip.spilt === 0 && (phone ? strip.rows === 1 && strip.firstIn : strip.out === 0 && !strip.scrolls) && strip.order && strip.above && !strip.overflow && shared,
+    `${width} px: „Auch in Bonn“ names ${strip.sports.length} sports (${strip.sports.join(', ')}) above the list and after the count, rarest first, ${phone ? `one row${strip.scrolls ? ' that scrolls in itself' : ''}` : `${strip.rows} row(s) within the screen, entries ${strip.widths[0]} px wide`}, ${strip.height} px high, the page not wider than the screen`, `${width} px also: ${JSON.stringify(strip)}`);
     check(strip.first && strip.first.strip === wantAlso.length && strip.now.strip === wantAlso.length && Math.abs(strip.first.row - strip.now.row) <= 0.5,
       `${width} px: the strip is in the first paint, and the first row stays where that paint put it (${strip.now.row} px)`, `${width} px first paint: ${JSON.stringify({ first: strip.first, now: strip.now })}`);
   }

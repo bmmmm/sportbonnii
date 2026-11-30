@@ -787,13 +787,18 @@ table.sources .num { text-align: right; }
 /* --- „Auch in Bonn“: the sports the list does not hold, above it ------------------------------ */
 
 /* Between the view bar and the list, and small: the list stays the main thing. Every line of an entry is one
-   line (cut with an ellipsis), so the strip is as high with one entry as with six. On a phone the entries are
-   one row that scrolls inside the strip, like the sport chips — never the page. */
+   line (cut with an ellipsis), so an entry's height does not depend on its texts. On a phone the entries are
+   one row that scrolls inside the strip, like the sport chips — never the page. Above that they share the
+   row's width: three to a row, and from 1000 px one row for all of them, each as wide as its share and at
+   most 22rem — no room stays free beside a text that is cut. */
 .also { margin: 0 0 14px; }
 .also-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 12px; margin-bottom: 6px; }
 .also-title { margin: 0; font-size: 1.05rem; font-weight: 800; font-stretch: 72%; line-height: 1.3; }
 .also-text { margin: 0; color: var(--ink-2); font-size: 0.86rem; }
-.also-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(9rem, 100%), 1fr)); gap: 8px; }
+.also-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+@media (min-width: 1000px) {
+  .also-list { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: minmax(0, 22rem); }
+}
 .also-entry { min-width: 0; }
 .also-item {
   --sport: var(--ink-3);
