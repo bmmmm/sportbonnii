@@ -52,28 +52,47 @@ store index — run installs unsandboxed.
   (ssfbonn.de); its ids change per request, so the uid is start + title;
   the place is a description line, `params.page` every event's link, and a
   multi-day timed range with daily hours becomes an all-day range.
+  `ical` takes an event's link from an HTML description when the feed gives
+  none, unwrapping Google's redirect (`google.com/url?q=`).
 - `pipeline/model.mjs` — raw → events.json entry: Berlin times, caps,
+  the published title (`tidyTitle`: no leading emoji with its separator, no
+  trailing DBB `, CODE (SpNr. n)` — everything read from a title reads this one),
   `exclude` (substring, `=` for a whole title/tag), sports (tagMap →
-  keywords → club; a multi-sport club source: title or tags, else
-  sonstiges, never the description), club from aliases, ids.
-  `eventKind`: training > celebration veto > spiel from title/tags, else
-  the source's `kind`, else veranstaltung. `status` cancelled also from an un-negated cancel word in
-  the title. `homeGame` (games only): the title's marker, then a pairing
+  keywords → club; a keyword counts at a word start, one of 8+ letters also
+  inside a compound — but for `NEVER_IN_COMPOUND` („Lesemarathon") —; a
+  multi-sport club source: title or tags, else
+  sonstiges, never the description), club from aliases, ids (`uidOf`: the
+  feed's UID, or for a source with `uid` the event's link or its start and
+  title), `tidyLocation`
+  (geocoder tails go; a place in capitals throughout is set in title case,
+  never with a guessed ß; a word of up to three letters is a code and stays
+  unless `CAPS_SMALL`/`CAPS_SHORT` name it).
+  `eventKind`: training > celebration veto (also board and card games) >
+  spiel from title/tags, else the source's `kind`, else veranstaltung.
+  `status` cancelled also from an un-negated cancel word in the title
+  (German, or cancelled/canceled/postponed — not „postponed from"). `homeGame` (games only): the title's marker, then a pairing
   „A - B" / „A vs. B" naming the club on one side (host first), then the place
   (club venue via `venueIndex` or Bonn postcode home, other postcode away,
   the word Bonn home), then „… in <Ort>" (a Bonn Ortsteil home — a shared
   one like Gronau only when the club's venue or district names it —, another
   capitalised place away), else null.
 - `pipeline/merge.mjs` — per-source state rules (ok / unchanged on 304 /
-  partial / error / blocked / disabled, 7-day retention, drop-to-zero,
-  all-failed), `changed` = the last run with a new or modified event (a
+  partial / error / blocked / disabled, 7-day retention, drop-to-zero (0
+  events after ≥ 5 that are still in the window — dedup losers count, by the
+  status count, while a published date is there to keep), all-failed), `changed` = the last run with a new or modified event (a
   removal alone does not count), validators kept for ok answers, and
   cross-source dedup (own club source > platform, earlier > later). Different
   sports (sonstiges, a club-wide date, fits any) and different explicit
   pairings are never collapsed; team numbers
   remain significant even when the shared club words dominate the titles.
+  Three or more dates that come back under new ids with their start and
+  title unchanged are a warning (`reissued`): the mark of a feed whose UIDs
+  do not last.
 - `pipeline/run.mjs` — window (1st of last month … 1st of month +13),
-  previous state (local or `$PREVIOUS_STATE_URL`, with meta.json's `build`),
+  previous state (local or `$PREVIOUS_STATE_URL` — read up to three times,
+  a 404 is the first deploy —, with meta.json's `build`; the line under the
+  summary's heading names the state the run started from, or the read-back
+  that failed),
   conditional requests, outputs. The first request of a source carries the
   previous validators only when `$BUILD_ID` (pages.yml: `github.sha`) equals
   the previous build and the window is unchanged; a 304 keeps
@@ -82,26 +101,46 @@ store index — run installs unsandboxed.
   (`refreshEvent`, see Known limits), so kept events follow today's rules.
 - `pipeline/contract.mjs` — the exact text form of `site/data/*.json` and
   `checkSiteData`; `pipeline/tz.mjs` — Berlin wall clock via Intl;
-  `pipeline/detect.mjs` — detection ladder + CLI.
+  `pipeline/detect.mjs` — detection ladder + CLI; a leading `webcal://` /
+  `webcals://` is read and stored as `https://` (`webcalToHttps`, shared
+  with the intake).
 - `pipeline/health.mjs` — advisory empty/ending schedule and `reviewAfter`
   warnings, recalculated on every run (including 304), in meta.json and the
   CI summary; the club directory shows them beside the source.
 - `site/` — shipped byte for byte: `index.html`, `404.html`, `style.css`,
   `app.js` (wiring), `data.js` (the only `fetch`), `state.js` (hash codec,
   filters, chip counts, sole `history` writer), `store.js` (kept filter
-  choices), `dates.js`, `table.js` (rows, cards, a detail row with a
-  one-event .ics; a venue place opens the Karte), `calendar.js` (calqrii's `monthGrid`),
+  choices), `dates.js`, `table.js` (rows, cards — cards below 1000 px, the
+  columns tighten up to 1180 px —, a detail opened in place by `setDetail`
+  with a one-event .ics; „Weitere" appends via `extendTable`, nothing shown
+  is rebuilt; a venue place opens the Karte), `calendar.js` (calqrii's `monthGrid`),
   `clubs.js`, `ics.js` (feed writer shared with the pipeline), `kinds.js`
   (event kinds and venue uses, shared with the pipeline), `venue.js`
   (OpenStreetMap link, `venueIndex` shared with the pipeline, `eventVenue`),
   `map.js` (the Karte: its own slippy map on OSM tiles, venue
-  markers, `mapPlaces`), `archivo.woff2` (the typeface, OFL: NOTICE), favicon,
+  markers — identical coordinates fan out, `fanOut` —, `mapPlaces`), `archivo.woff2` (the typeface, OFL: NOTICE), favicon,
   robots, sitemap. `site/data/` is generated and gitignored.
-- `scripts/web-smoke.mjs` — static gate; `PAGE_GRAPH` pins the module set.
-  `scripts/browser-gate/run.mjs` — the browser gate (frozen clock 2026-10-14, browser in America/New_York), also required by tests.yml and pages.yml.
+- `scripts/web-smoke.mjs` — static gate; `PAGE_GRAPH` pins the module set
+  and the page's `modulepreload` links (every module but the entry, each
+  once); a referrer policy anywhere in `site/` fails it.
+  `scripts/browser-gate/run.mjs` — the browser gate (browser in
+  America/New_York; only `Date` is frozen, at 2026-10-14 — timers and
+  animation frames run), also required by tests.yml and pages.yml. It waits
+  for conditions, never for time: a load for its own document (`?load=N`, a
+  mark across the reload) being `is-ready` with the typeface loaded, a click
+  for two animation frames; a wait that runs out is a FAIL. It writes
+  synthetic dates and a shared venue into its scratch copy for paging and the
+  fan-out, holds `data/meta.json` back once to measure the page before its
+  first render, and checks the layout at 390, 820, 1000 and 1100 px.
+  `scripts/browser-gate/cdp.mjs` — the CDP client: a call rejects when the
+  connection ends or after 30 s, never hangs. `.forgejo/workflows/ci.yml`
+  runs test and smoke only (its runner image has no Chrome).
 - `.github/scripts/club-intake.mjs` + `.github/workflows/club-intake.yml` +
   `.github/ISSUE_TEMPLATE/verein-hinzufuegen.yml` — issue form → PR with the
   club file and the regenerated overview (path allowlist in `publishableFiles`).
+  A name with control or format characters, and a website or calendar
+  address with whitespace, invisible characters or credentials, get
+  needs-info; both addresses are stored as their parsed href (`formUrl`).
   Live on GitHub (`INTAKE_ENABLED=true`, Actions may create PRs, labels
   `verein-vorschlag` / `needs-info`). A bot PR's CI waits for approval —
   merge locally: fetch the PR head from `github`, merge, `pnpm test`, push
@@ -114,6 +153,8 @@ store index — run installs unsandboxed.
 
 - `site/data/` is never committed. The Pages build fetches and reads the last
   good state back from the live site, so a failing source keeps its dates.
+  The read-back is tried three times; only a 404 counts as a first deploy,
+  any other failure is named in the summary and the run goes on as one.
 - Output is deterministic: events.json, status.json and the ICS feeds carry
   no run timestamp (DTSTAMP = window start); meta.json is the only file with
   one. status.json's `changed`, `etag` and `lastModified` describe the source,
@@ -125,18 +166,25 @@ store index — run installs unsandboxed.
   or an RSS feed would hide changes behind it), and only when events.json
   holds the source's whole delivery (a dedup loser is read in full). A push
   or a manual run with `full` refetches everything.
-  bonn.jetzt (the only live ETag, 2026-10-14) answers 304 only with fetch's
-  `no-cache` mode (net.mjs); `changed` compares content, no server needed.
+  bonn.jetzt answers 304 only with fetch's `no-cache` mode (net.mjs; live
+  ETags on 2026-11-30: bonn.jetzt and SSF Bonn's three floorball feeds);
+  `changed` compares content, no server needed.
   Known limits: a server with volatile validators makes status.json move
   with it, and `changed` also moves when our own normalisation changes
-  (kind, home and cancellation excepted: `refreshEvent` re-derives them on
-  both sides — the title's kind only where it outranks the stored one, a
+  (title furniture, kind, home and cancellation excepted: `refreshEvent`
+  tidies the title and re-derives the others on both sides — the title's kind only where it outranks the stored one, a
   cancellation only ever added —; a rule that lowers a kind or narrows
   cancel words reaches kept events when their source answers, moving `changed` once).
   A previous state without `kind` is upgraded from the titles alone
   (`upgradeLegacyEvent` in run.mjs), so `changed` moves once for a source
   whose kind needs its tags or the source's `kind`; one without `home` gets
   it from `homeGame` as in a fresh run.
+- An event's id (`sha256(source, uid, recurrenceId)`) must survive a
+  re-fetch: `changed` and the UIDs of our own feeds are made from it. A feed
+  whose UIDs do not last gets `uid` in the registry (live 2026-11-30: FuPa
+  issues new ones with every refresh of its cache → `link`, mytischtennis
+  with every request → `start-title`). Setting or changing `uid` moves the
+  source's ids once.
 - Times in events.json are Europe/Berlin wall clock with offset; all-day
   events are dates with an exclusive end. The page slices strings and never
   does timezone maths — the browser gate runs it in New York to prove it
@@ -147,7 +195,8 @@ store index — run installs unsandboxed.
   dates. ICS exports them as tentative, transparent date entries with a
   note; a cancellation still wins. The event id is unchanged.
   `include` selects a club's dates from league feeds before `exclude`;
-  retained events can reapply title exclusions, but cannot recover tags.
+  retained events can reapply title exclusions (on the tidied title, as a
+  fresh run does), but cannot recover tags.
 - A TZID without VTIMEZONE, a Windows TZID or a floating time is Berlin wall
   clock, never UTC (ical.js would read it as UTC).
 - The page opens on this week's home games (`art=spiel`, `ort=heim`,
@@ -156,28 +205,53 @@ store index — run installs unsandboxed.
   open so too (accepted).
 - A club's whole calendar is always one click away: every club link
   (directory, table, calendar, map panel) opens it unfiltered
-  (`art=alle&ort=alle&zeit=alle`, no sport or search), and an empty view says
-  how many dates the filters hide and offers them.
+  (`art=alle&ort=alle&zeit=alle`, no sport or search), and an empty view —
+  the table, a calendar month, the map — says how many dates the filters
+  hide and offers them.
 - The page: no external resources except OpenStreetMap tiles in the Karte
   view (`img-src` admits `https://tile.openstreetmap.org` only; no tile before
-  the tab opens; no `referrer` meta — the tile policy needs the Referer), the
+  the tab opens — the tabs open on click, Enter or Space, the arrow keys only
+  move the focus —; no `referrer` meta and no `referrerpolicy`, smoke-pinned:
+  the tile policy needs the Referer), the
   meta CSP pinned per directive, `createElement`/`textContent` only, sport
   colours via `style.setProperty`. Foreign text is always text.
+- `index.html` preloads every module of its graph but the entry: a new import
+  is a line in `PAGE_GRAPH` and a `modulepreload` link (smoke-pinned).
+  `404.html` is served at any depth, so its references name the site's path
+  (`/sportbonnii/`, smoke-pinned against `sitemap.xml`); under
+  `pnpm run serve` it is therefore unstyled.
+- Focus and announcements: a control that rebuilds or hides what it sits in
+  keeps or hands on the focus (detail toggle, month steps, „Weitere", a
+  released chip, the clear and reset links, the footer's „Quellen" →
+  `#quellen`). `#result` is written only when its text changes; the calendar
+  title is a persistent `aria-live` node. The map panel is not live, nor is
+  its title: a chosen venue's name is read out by a `role="status"` line that
+  is there from the start and written only when the name changes (a live
+  region that appears together with its text is often not announced).
+- First paint: until `body.is-ready` `#main` holds a screen's height, so the
+  footer does not jump; a load that failed sets `is-failed` and holds no
+  room. Below 360 px the tabs and segments tighten and the calendar's
+  „Heute" takes its own row — nothing scrolls sideways at 320 px.
+- Cards (`.card-list > .card`) are `content-visibility: auto`: nothing may
+  overflow a card (it is clipped), and list code appends rather than
+  rebuilds while the visitor is scrolled into it.
 - Storage: `store.js` only, one key: sport, kind, side, range (no club,
   search, month, view). A bare address opens on it, a link decides alone,
   reset and the brand forget; index.html's privacy note says so.
 - Changing the data contract means changing `pipeline/contract.mjs`, the
   snapshot under `test/fixtures/site-data/` and the pinned feed together.
+  The snapshot keeps at least five sports with upcoming dates (the gate's
+  sport-chip check fails below that).
 - The issue-form sport options equal the taxonomy labels (test-pinned); a
   label must not contain ", ".
 - A department lives inside its club: a sport in the club's `sports` (a
   department calendar is a source with `sports`), never an entry of its own.
-  The validator refuses equal names/aliases, a name that starts with another
-  club's name, and the same website (subdomains included); the intake bot
+  The validator refuses equal names/aliases, the same alias twice within one
+  club, a name that starts with another club's name, and the same website (subdomains included); the intake bot
   answers such a suggestion with needs-info. A merge conflict in
   `docs/vereine.md`: take either side, then `pnpm run registry:fmt`.
 - UI copy is German (the generated `docs/vereine.md` counts as UI copy);
   code, comments, commits and other docs are English.
 - No machine-local paths and no private hostnames in any tracked file
-  (`test/repo.test.mjs`).
+  (`test/repo.test.mjs`: macOS and Linux home paths, the forge host).
 - License GPL-3.0-or-later.
