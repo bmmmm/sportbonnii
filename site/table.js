@@ -1,5 +1,7 @@
 // The table view: a sortable table on wide screens, day-grouped cards below
-// 1000 px (both rendered, CSS picks one). DOM via createElement/textContent
+// 1000 px. CSS picks one, and only that one is built: the other follows when
+// the window crosses the breakpoint or the page is printed (paper gets the
+// cards). DOM via createElement/textContent
 // only — every string here is foreign feed text. Every title opens a detail
 // row (a title with its own link gets a „Details“ button next to it); a place
 // that is one of the club's venues opens the map there.
@@ -294,6 +296,30 @@ export function card(e, ctx, refYear, detail = null) {
 
 const bound = new WeakMap();
 
+// style.css shows the cards below 1000 px and on paper, the table otherwise.
+const NARROW = globalThis.matchMedia?.('(max-width: 999px)');
+const PRINT = globalThis.matchMedia?.('print');
+const shown = new Set(); // the containers holding a list (one: #table)
+
+/** Marks the forms CSS shows now as wanted; one that was built stays and keeps growing. No media queries (no browser): both. */
+function want(st) {
+  if (!NARROW || !NARROW.matches) st.rows = true;
+  if (!NARROW || NARROW.matches || PRINT?.matches) st.cardsOn = true;
+}
+
+/** The window crossed the breakpoint, or the page goes to paper: the form that is missing is built, nothing shown is touched. */
+function catchUp() {
+  for (const container of shown) {
+    const st = bound.get(container);
+    if (!st.sorted) continue;
+    want(st);
+    fill(st);
+  }
+}
+NARROW?.addEventListener('change', catchUp);
+PRINT?.addEventListener('change', catchUp);
+globalThis.addEventListener?.('beforeprint', () => { for (const c of shown) bound.get(c).cardsOn = true; catchUp(); });
+
 function onClick(ev) {
   const st = bound.get(ev.currentTarget);
   const sortBtn = ev.target.closest('[data-sort]');
@@ -330,30 +356,31 @@ export function setDetail(container, id) {
   }
 }
 
-/** Focuses the title or „Details“ button of the n-th date, in the table or the cards, whichever CSS shows. */
+/** Focuses the title or „Details“ button of the n-th date, in the table or the cards, whichever CSS shows (a form not built has no n-th). */
 export function focusRow(container, n) {
   [container.querySelectorAll('tbody tr:not(.detail-row)')[n], container.querySelectorAll('.card')[n]]
     .map((row) => row?.querySelector('[data-detail]')).find((b) => b?.getClientRects().length)?.focus();
 }
 
-/** Appends the dates from index `from` up to the limit, as rows and as cards, and renews the „Weitere“ box (st.more). */
-function fill(st, from) {
+/** Appends the dates up to the limit to each wanted form, from where that form ends (st.rowsTo, st.cardsTo). */
+function fill(st) {
   const { ctx, sort, limit, refYear, detail } = st.opts;
   const byDate = sort.key === 'datum';
   const day = (e) => eventDays(e)[0];
-  let lastDay = from ? day(st.sorted[from - 1]) : null;
-  for (const e of st.sorted.slice(from, limit)) {
+  let lastDay = st.rowsTo ? day(st.sorted[st.rowsTo - 1]) : null;
+  for (const e of st.rows ? st.sorted.slice(st.rowsTo, limit) : []) {
     const open = e.id === detail;
     st.tbody.append(tableRow(e, ctx, { showDate: !byDate || day(e) !== lastDay, refYear, withPlace: st.withPlace, detail: { open } }));
     if (open) st.tbody.append(detailRow(e, ctx, refYear, st.columns));
     st.byId.set(e.id, e);
     lastDay = day(e);
   }
+  if (st.rows) st.rowsTo = Math.max(st.rowsTo, Math.min(limit, st.sorted.length));
 
   // Cards: always grouped by day in date order (sorting is a wide-screen tool).
-  lastDay = from ? day(st.dateOrder[from - 1]) : null;
+  lastDay = st.cardsTo ? day(st.dateOrder[st.cardsTo - 1]) : null;
   let list = st.cards.lastElementChild;
-  for (const e of st.dateOrder.slice(from, limit)) {
+  for (const e of st.cardsOn ? st.dateOrder.slice(st.cardsTo, limit) : []) {
     if (day(e) !== lastDay) {
       lastDay = day(e);
       const h = el('h3', 'day-heading');
@@ -366,7 +393,12 @@ function fill(st, from) {
     list.append(card(e, ctx, refYear, { open: e.id === detail }));
     st.byId.set(e.id, e);
   }
+  if (st.cardsOn) st.cardsTo = Math.max(st.cardsTo, Math.min(limit, st.dateOrder.length));
+}
 
+/** Renews the „Weitere“ box (st.more) for the limit. */
+function renewMore(st) {
+  const { limit } = st.opts;
   st.more?.remove();
   st.more = null;
   if (st.sorted.length > limit) {
@@ -396,9 +428,11 @@ export function renderTable(container, events, opts) {
   // A rebuild under a focused toggle (Back, say) leaves the focus on it, in the table or the cards, whichever shows.
   const focusDetail = container.contains(document.activeElement) ? document.activeElement.dataset?.detail : undefined;
   if (!events.length) {
+    st.sorted = null;
     container.replaceChildren(opts.empty());
     return;
   }
+  shown.add(container);
   st.sorted = sortEvents(events, sort, ctx);
   st.dateOrder = sort.key === 'datum' && sort.dir === 1 ? st.sorted : sortEvents(events, { key: 'datum', dir: 1 }, ctx);
 
@@ -416,7 +450,11 @@ export function renderTable(container, events, opts) {
   wrap.append(table);
   st.cards = el('div', 'cards');
   st.more = null;
-  fill(st, 0);
+  st.rows = st.cardsOn = false;
+  st.rowsTo = st.cardsTo = 0;
+  want(st);
+  fill(st);
+  renewMore(st);
   container.replaceChildren(wrap, st.cards, ...(st.more ? [st.more] : []));
   if (focusDetail) [...container.querySelectorAll('[data-detail]')].find((b) => b.dataset.detail === focusDetail && b.getClientRects().length)?.focus();
 }
@@ -434,6 +472,7 @@ export function extendTable(container, limit) {
     renderTable(container, st.events, st.opts);
     return;
   }
-  fill(st, from);
+  fill(st);
+  renewMore(st);
   if (st.more) container.append(st.more);
 }
