@@ -324,12 +324,14 @@ store index — run installs unsandboxed.
   are rewritten to the series' wall clock where ical.js reads DTSTART as
   floating (`localiseUtcMarks`) — else the exclusion would not apply and a
   moved date would appear twice.
-- The page opens on this week's home games (`art=spiel`, `ort=heim`,
-  `zeit=woche`; an unknown side counts as home); `art=alle` and `zeit=alle`
-  lift a filter. Home/away only ever touches games. Old links without them
-  open so too (accepted). Every range starts today but `naechster-monat`,
-  the whole next month (on a month's last day „Dieser Monat“ is today
-  alone). The five range buttons: up to 640 px a long label breaks after
+- The page opens on the home games of the next seven days (`art=spiel`,
+  `ort=heim`, `zeit=woche`; an unknown side counts as home); `art=alle` and
+  `zeit=alle` lift a filter. Home/away only ever touches games. Old links
+  without them open so too (accepted). Every range starts today but
+  `naechster-monat`, the whole next month (on a month's last day „Dieser
+  Monat“ is today alone). `woche` is „7 Tage“, today and six more — once
+  „Diese Woche“ to Sunday, which on a Sunday opened the page on that day
+  alone; the id stayed, so old links and kept choices still hold. The five range buttons: up to 640 px a long label breaks after
   its first word, up to 1179 px the range has a row of its own.
 - Youth teams are a group of their own and not in the default view: `alter`
   is `erwachsene` by default (every date without `age`), `alter=jugend` shows

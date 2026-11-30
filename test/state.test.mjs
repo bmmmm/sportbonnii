@@ -35,22 +35,22 @@ test('hash round trip keeps every field', () => {
   assert.equal(hash, '#ansicht=kalender&sport=fussball,tennis&art=training,spiel&ort=alle&verein=bsv-roleber&q=Camp%20%26%20Spiel&zeit=monat&monat=2026-11');
   assert.deepEqual(parseHash(hash, known), s);
   assert.equal(formatHash(defaultState()), '', 'defaults leave no hash');
-  assert.deepEqual([defaultState().art, defaultState().ort, defaultState().zeit], [['spiel'], 'heim', 'woche'], 'the page opens on this week\'s home games');
+  assert.deepEqual([defaultState().art, defaultState().ort, defaultState().zeit], [['spiel'], 'heim', 'woche'], 'the page opens on the home games of the next seven days');
   assert.equal(formatHash(every({})), '#art=alle&ort=alle&alter=alle&zeit=alle', 'no kind filter, every age and no range are spelled out');
   assert.deepEqual(parseHash('#art=alle&ort=auswaerts', known), state({ art: [], ort: 'auswaerts' }));
   assert.deepEqual(parseHash(formatHash(every({})), known), every({}));
 });
 
-test('the default range is this week: "alle" is spelled out, a link without a range gets the week', () => {
+test('the default range is seven days: "alle" is spelled out, a link without a range gets the seven days', () => {
   assert.equal(formatHash(state({ zeit: 'alle' })), '#zeit=alle');
   assert.equal(formatHash(state({ zeit: 'woche' })), '', 'the default range leaves no hash');
   assert.equal(parseHash('#zeit=alle', known).zeit, 'alle');
   assert.equal(formatHash(state({ zeit: 'naechster-monat' })), '#zeit=naechster-monat');
   assert.equal(parseHash('#zeit=naechster-monat', known).zeit, 'naechster-monat');
-  assert.equal(parseHash('#sport=rugby', known).zeit, 'woche', 'old links open on this week too (accepted)');
+  assert.equal(parseHash('#sport=rugby', known).zeit, 'woche', 'old links open on the seven days too (accepted)');
   const view = applyFilters(events, state({}), ctx);
-  assert.deepEqual(titles(view).sort(), ['Heimspiel gegen RK Heusenstamm', 'Kreisliga A: BSV Roleber – SV Beuel 06', 'Kreisliga B: BSV Roleber II – TuS Pützchen'], 'the default view: this week\'s home games, the youth teams\' not among them');
-  assert.ok(view.every((e) => eventDays(e)[0] <= '2026-10-18'));
+  assert.deepEqual(titles(view).sort(), ['Heimspiel gegen RK Heusenstamm', 'Kreisliga A: BSV Roleber – SV Beuel 06', 'Kreisliga B: BSV Roleber II – TuS Pützchen'], 'the default view: the home games of the next seven days, the youth teams\' not among them');
+  assert.ok(view.every((e) => eventDays(e)[0] <= '2026-10-20'));
 });
 
 test('hash parsing drops what it does not know', () => {
@@ -91,7 +91,7 @@ test('filters: sport (any of), club, words, time range from today', () => {
   assert.deepEqual(titles(applyFilters(events, every({ q: 'Gamecocks' }), ctx)), ['Gamecocks Probetraining für Einsteiger*innen'], 'club names are searchable');
   assert.deepEqual(titles(applyFilters(events, every({ zeit: 'heute' }), ctx)), []);
   const week = applyFilters(events, every({ zeit: 'woche' }), ctx);
-  assert.ok(week.every((e) => eventDays(e)[0] <= '2026-10-18') && week.length > 0);
+  assert.ok(week.every((e) => eventDays(e)[0] <= '2026-10-20') && week.length > 0);
   const month = applyFilters(events, every({ zeit: 'monat' }), ctx);
   assert.ok(month.some((e) => e.title === 'Critical Mass Bonn') && !month.some((e) => e.title === 'Jahreshauptversammlung'));
   const next = applyFilters(events, every({ zeit: 'naechster-monat' }), ctx);
@@ -130,7 +130,7 @@ test('home/away: only games, home includes the unknown, away only the recognised
   const training = applyFilters(events, every({ art: ['training'] }), ctx).length;
   assert.ok(training > 0);
   for (const ort of ['heim', 'auswaerts']) assert.equal(applyFilters(events, every({ art: ['training'], ort }), ctx).length, training, `${ort} leaves trainings alone`);
-  assert.deepEqual(applyFilters(events, state({}), ctx), applyFilters(events, every({ art: ['spiel'], ort: 'heim', alter: 'erwachsene', zeit: 'woche' }), ctx), 'the default view: this week\'s home games, without the youth teams');
+  assert.deepEqual(applyFilters(events, state({}), ctx), applyFilters(events, every({ art: ['spiel'], ort: 'heim', alter: 'erwachsene', zeit: 'woche' }), ctx), 'the default view: the next seven days\' home games, without the youth teams');
   assert.equal(kindCounts(events, every({ ort: 'auswaerts' }), ctx).get('spiel'), away.length, 'the games chip counts the chosen side');
 });
 
@@ -159,8 +159,9 @@ test('dates: Berlin today does not depend on the machine zone', () => {
 });
 
 test('dates: ranges, days and German formatting from string parts', () => {
-  assert.deepEqual(rangeFor('woche', '2026-10-14'), ['2026-10-14', '2026-10-18']);
-  assert.deepEqual(rangeFor('woche', '2026-10-18'), ['2026-10-18', '2026-10-18']);
+  assert.deepEqual(rangeFor('woche', '2026-10-14'), ['2026-10-14', '2026-10-20'], '„7 Tage“: today and six more');
+  assert.deepEqual(rangeFor('woche', '2026-10-18'), ['2026-10-18', '2026-10-24'], 'a Sunday is not a week\'s last day: seven days still');
+  assert.deepEqual(rangeFor('woche', '2026-12-28'), ['2026-12-28', '2027-01-03'], 'across the year');
   assert.deepEqual(rangeFor('monat', '2026-02-10'), ['2026-02-10', '2026-02-28']);
   assert.deepEqual(rangeFor('alle', '2026-10-14'), ['2026-10-14', null]);
   assert.deepEqual(rangeFor('monat', '2026-11-30'), ['2026-11-30', '2026-11-30'], 'on a month\'s last day „Dieser Monat“ is today alone');
@@ -269,7 +270,7 @@ test('club directory state from the source status', async () => {
 test('„Auch in Bonn“: the next date of each sport the list does not hold, the rarest sports first', () => {
   const also = (o, list) => { const st = state(o); return alsoInBonn(list ?? events, st, ctx, applyFilters(list ?? events, st, ctx)); };
   const opening = also({});
-  // The opening view lists football and rugby games; six sports have none this week.
+  // The opening view lists football and rugby games; six sports have none in its seven days.
   assert.deepEqual(opening.map((x) => x.sport), ['american-football', 'radsport', 'schwimmen', 'tischtennis', 'volleyball', 'leichtathletik']);
   assert.deepEqual(opening.map((x) => x.count), [1, 1, 1, 1, 1, 2], 'fewest upcoming dates first, then by name');
   assert.equal(opening.find((x) => x.sport === 'leichtathletik').event.title, 'Lauftreff im Rheinauenpark', 'the next date, whatever its kind and week');
