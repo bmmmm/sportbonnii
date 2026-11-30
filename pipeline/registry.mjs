@@ -31,7 +31,9 @@ export const LUMINANCE = { min: 0.118, max: 0.3 };
 
 const CLUB_FIELDS = new Set(['id', 'name', 'sports', 'district', 'website', 'aliases', 'active', 'sources', 'venues']);
 const PLATFORM_FIELDS = new Set(['id', 'name', 'website', 'sources']);
-const SOURCE_FIELDS = new Set(['id', 'type', 'url', 'enabled', 'note', 'sports', 'tagMap', 'exclude', 'include', 'params', 'expectEmpty', 'kind', 'midnightTimeUnknown', 'reviewAfter']);
+const SOURCE_FIELDS = new Set(['id', 'type', 'url', 'enabled', 'note', 'sports', 'tagMap', 'exclude', 'include', 'params', 'expectEmpty', 'kind', 'midnightTimeUnknown', 'reviewAfter', 'uid']);
+/** What a source's `uid` may name: where an event's identity comes from when the feed's own UIDs do not last (model.mjs `uidOf`). */
+export const UID_FROM = ['link', 'start-title'];
 const SPORT_FIELDS = new Set(['id', 'label', 'emoji', 'colour', 'keywords']);
 /** The keys a venue may carry — in the registry and in clubs.json alike. */
 export const VENUE_FIELDS = new Set(['name', 'address', 'lat', 'lon', 'osm', 'use']);
@@ -265,6 +267,15 @@ export function validateRegistry({ clubs: clubsDoc, sports: sportsDoc }, { texts
       }
       if (o.district !== undefined && !DISTRICTS.includes(o.district)) err(`${at}: district must be one of ${DISTRICTS.join(', ')}`);
       if (o.aliases !== undefined && (!Array.isArray(o.aliases) || !o.aliases.every(isText))) err(`${at}: aliases must be a list of non-empty texts`);
+      else {
+        // One name once, compared as across clubs (nameKey); the club's own name may be among them.
+        const first = new Map();
+        for (const a of o.aliases ?? []) {
+          const key = nameKey(a);
+          if (key && first.has(key)) err(`${at}: aliases lists "${a}" twice${first.get(key) === a ? '' : ` (as "${first.get(key)}")`}`);
+          else first.set(key, a);
+        }
+      }
       if (o.active !== undefined && typeof o.active !== 'boolean') err(`${at}: active must be true or false`);
       if (o.venues !== undefined) checkVenues(o.venues, at);
     }
@@ -283,6 +294,7 @@ export function validateRegistry({ clubs: clubsDoc, sports: sportsDoc }, { texts
       for (const flag of ['enabled', 'expectEmpty', 'midnightTimeUnknown']) {
         if (src[flag] !== undefined && typeof src[flag] !== 'boolean') err(`${sat}: ${flag} must be true or false`);
       }
+      if (src.uid !== undefined && !UID_FROM.includes(src.uid)) err(`${sat}: uid must be one of ${UID_FROM.join(', ')}`);
       if (src.note !== undefined && !isText(src.note)) err(`${sat}: note must be non-empty text`);
       if (src.reviewAfter !== undefined && (typeof src.reviewAfter !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(src.reviewAfter) || !Number.isFinite(Date.parse(src.reviewAfter)) || new Date(src.reviewAfter).toISOString().slice(0, 10) !== src.reviewAfter)) err(`${sat}: reviewAfter must be a calendar date (YYYY-MM-DD)`);
       if (src.sports !== undefined) {

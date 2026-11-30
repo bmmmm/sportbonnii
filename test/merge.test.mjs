@@ -2,7 +2,7 @@
 // cross-source dedup precedence.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mergeRun, dedupe, tokenOverlap, titleTokens, newsOf } from '../pipeline/merge.mjs';
+import { mergeRun, dedupe, tokenOverlap, titleTokens, newsOf, reissued } from '../pipeline/merge.mjs';
 import { eventId } from '../pipeline/model.mjs';
 
 const WINDOW = { from: '2026-09-01', to: '2027-11-01' };
@@ -107,6 +107,45 @@ test('a drop from ≥ 5 events to 0 counts as error and keeps the previous event
   assert.equal(r.events.length, 5);
   const four = { events: five.slice(0, 4), status: { [A]: { state: 'ok', since: '2026-10-01', count: 4 } } };
   assert.equal(run([[A, { state: 'ok', events: [] }]], four).status[A].state, 'ok', 'below the threshold an empty result is believed');
+  // A season that is over (bonn-capitals on 2026-12-01): its dates have left the window, so nothing is missing.
+  const ended = mergeRun({ results: new Map([[A, { state: 'ok', events: [] }]]), previous: prev, order, window: { from: '2026-11-01', to: '2028-01-01' }, today: '2026-12-01' });
+  assert.deepEqual(ended.status[A], { state: 'ok', since: '2026-10-01', count: 0, changed: '2026-12-01' });
+  assert.equal(ended.events.length, 0);
+  // Counted on the dates still in the window, not on the last delivery.
+  const seven = [...five, ...['f', 'g'].map((u, i) => ev(A, u, { start: `2026-11-0${7 + i}T15:00:00+01:00` }))];
+  const tail = { events: seven, status: { [A]: { state: 'ok', since: '2026-10-01', count: 7 } } };
+  const late = mergeRun({ results: new Map([[A, { state: 'ok', events: [] }]]), previous: tail, order, window: { from: '2026-10-12', to: '2027-12-12' }, today: '2026-11-12' });
+  assert.match(late.status[A].error, /0 events after 5 /);
+  assert.equal(late.events.length, 5);
+  // Copies that lost a dedup contest were delivered too: six came, two are published, then nothing.
+  const two = { events: five.slice(0, 2), status: { [A]: { state: 'ok', since: '2026-10-01', count: 6 } } };
+  const lost = run([[A, { state: 'ok', events: [] }], [B, { state: 'ok', events: [] }]], two);
+  assert.match(lost.status[A].error, /0 events after 6 /);
+  assert.equal(lost.events.length, 2);
+  // … but a count from before the window moved is no measure: one date of seven is left, the feed ends honestly.
+  const one = [...five, ...['f', 'g'].map((u, i) => ev(A, u, { start: `2026-11-0${7 + i}T15:00:00+01:00` }))];
+  const last = mergeRun({ results: new Map([[A, { state: 'ok', events: [] }]]), previous: { events: one, status: tail.status }, order, window: { from: '2026-11-08', to: '2028-01-08' }, today: '2026-12-08' });
+  assert.equal(last.status[A].state, 'ok');
+  assert.equal(last.events.length, 0);
+  // Nothing published, nothing to keep: a source whose every date lost its contest is believed.
+  const none = { events: [], status: { [A]: { state: 'ok', since: '2026-10-01', count: 6 } } };
+  assert.equal(run([[A, { state: 'ok', events: [] }]], none).status[A].state, 'ok');
+});
+
+test('dates that come back under new ids are named: the mark of a feed whose UIDs do not last', () => {
+  const dates = ['a', 'b', 'c'].map((u, i) => ev(A, u, { start: `2026-10-1${i}T15:00:00+02:00` }));
+  const prev = { events: dates, status: { [A]: { state: 'ok', since: '2026-10-01', count: 3, changed: '2026-10-02' } } };
+  const again = dates.map((e, i) => ({ ...e, id: eventId(A, `again-${i}`) }));
+  const r = run([[A, { state: 'ok', events: again }]], prev);
+  assert.match(r.warnings.join('\n'), /^rc-bonn-rhein-sieg\/kalender: 3 dates came back under new ids, start and title unchanged — .*set the source's uid/);
+  assert.equal(r.status[A].changed, '2026-10-14', 'which is why `changed` moves with every run');
+  // Two are no pattern; new dates and edited ones are ordinary news.
+  assert.deepEqual(run([[A, { state: 'ok', events: again.slice(0, 2) }]], { ...prev, events: dates.slice(0, 2) }).warnings, []);
+  assert.deepEqual(run([[A, { state: 'ok', events: dates }]], prev).warnings, [], 'stable ids: nothing to say');
+  assert.equal(reissued([...dates, ev(A, 'd', { start: '2026-10-20T15:00:00+02:00' })], dates), 0, 'a new date');
+  assert.equal(reissued(dates.map((e) => ({ ...e, title: 'Auswärtsspiel' })), dates), 0, 'the same id with another title is a modified date');
+  assert.equal(reissued(again.map((e) => ({ ...e, title: 'Pokal' })), dates), 0, 'a new id with another title is a new date');
+  assert.equal(reissued([again[0], dates[1], dates[2]], dates), 1, 'counted per date');
 });
 
 test('all sources failed: the previous events stay unchanged', () => {

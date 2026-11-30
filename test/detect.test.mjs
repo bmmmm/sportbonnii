@@ -31,6 +31,26 @@ test('an ICS URL is ical as given; the first request asks like a browser and ski
   assert.deepEqual(sourceSnippet(r), { id: 'kalender', type: 'ical', url: 'https://cal.example/x.ics' });
 });
 
+test('a webcal:// address is read, and stored, as https://', async () => {
+  for (const given of ['webcal://cal.example/x.ics', 'WebCal://cal.example/x.ics', 'webcals://cal.example/x.ics']) {
+    const net = fakeNet({ 'https://cal.example/x.ics': fx('ical/vtimezone.ics') });
+    const r = await detectSource(given, { net });
+    assert.deepEqual(sourceSnippet(r), { id: 'kalender', type: 'ical', url: 'https://cal.example/x.ics' }, given);
+    assert.deepEqual(net.calls.map((c) => c.url), ['https://cal.example/x.ics'], given);
+  }
+  // The intake's own net refuses every scheme but https: the rewrite comes first.
+  const asked = [];
+  const net = createNet({ httpsOnly: true, maxRequests: 4, minGapMs: 0, lookupImpl: async () => [{ address: '93.184.216.34', family: 4 }], fetchImpl: async (url) => { asked.push(String(url)); return new Response(fx('ical/vtimezone.ics')); } });
+  const r = await detectSource('webcal://cal.example/x.ics', { net });
+  assert.deepEqual([r.ok, r.type, r.url], [true, 'ical', 'https://cal.example/x.ics']);
+  assert.deepEqual(asked, ['https://cal.example/x.ics']);
+  // Only a leading webcal:// is a scheme; one inside the address stays what it is.
+  const inner = fakeNet({ 'https://c.example/go?to=webcal://x.example/a.ics': fx('ical/vtimezone.ics') });
+  assert.equal((await detectSource('https://c.example/go?to=webcal://x.example/a.ics', { net: inner })).url, 'https://c.example/go?to=webcal://x.example/a.ics');
+  const down = await detectSource('webcal://gone.example/x.ics', { net: fakeNet({}) });
+  assert.match(down.diagnosis, /^could not fetch https:\/\/gone\.example\/x\.ics: /);
+});
+
 test('JSON endpoints: Gancio array and The Events Calendar response', async () => {
   const g = await detectSource('https://bonn.jetzt/api/events', { net: fakeNet({ 'https://bonn.jetzt/api/events': fx('gancio/bonn-jetzt-sport.json') }) });
   assert.equal(g.type, 'gancio');
@@ -74,6 +94,8 @@ test('a non-WordPress page: linked iCal export, then JSON-LD, then RSS, else a d
   const r = await detectSource('https://c.example/t', { net: ics });
   assert.deepEqual([r.type, r.url], ['ical', 'https://c.example/a.ics']);
   assert.match(r.note, /2 iCal exports/);
+  const secure = fakeNet({ 'https://c.example/t': '<html><body><a href="webcals://c.example/abo">Abo</a></body></html>' });
+  assert.equal((await detectSource('https://c.example/t', { net: secure })).url, 'https://c.example/abo', 'webcals:// too, without .ics');
   const ld = fakeNet({ 'https://www.bthv.de/blog/': fx('jsonld/bthv-blog.html').replace('wp-site', 'site') });
   assert.equal((await detectSource('https://www.bthv.de/blog/', { net: ld })).type, 'jsonld');
   const none = fakeNet({ 'https://n.example/': '<!doctype html><html><body>Hallo</body></html>' });

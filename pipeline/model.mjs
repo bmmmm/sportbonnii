@@ -5,7 +5,8 @@
 //     location, url, status, tags }
 //
 // normalizeEvent applies the contract: Berlin wall-clock times with offset,
-// exclusive all-day ends, caps on text, the source's `exclude` list, sports
+// exclusive all-day ends, caps on text, a title without its feed's furniture
+// (tidyTitle), the source's `exclude` list, sports
 // from tagMap / keywords / club, the club from the owner or an alias, and the
 // kind (match, training, event) from title and tags, and for a match whether
 // it is a home game.
@@ -20,6 +21,24 @@ const validMs = (ms) => Number.isFinite(ms) && Math.abs(ms) <= 8.64e15;
 /** sha256(source, uid, recurrenceId), first 16 hex digits. */
 export function eventId(sourceKey, uid, recurrenceId = '') {
   return createHash('sha256').update(`${sourceKey}\0${uid}\0${recurrenceId}`).digest('hex').slice(0, 16);
+}
+
+/**
+ * The uid an event's id is made from: the feed's own, unless the feed hands
+ * out new ones with every request or cache refresh (`source.uid`, live
+ * 2026-11-30: mytischtennis per request, FuPa per refresh). Then the event's
+ * own data names it — its link without query and fragment ("link": a match
+ * page; an event without one falls back), or its start and its title as the
+ * feed wrote it ("start-title"). The values: registry.mjs `UID_FROM`.
+ */
+function uidOf(raw, source, start) {
+  if (!source.uid) return String(raw.uid);
+  const link = source.uid === 'link' ? safeHttpUrl(raw.url) : null;
+  if (link) {
+    const u = new URL(link);
+    return `${u.origin}${u.pathname}`;
+  }
+  return `${start}|${String(raw.title ?? '').trim()}`;
 }
 
 /** Lowercase, diacritics folded (ß → ss), for matching. */
@@ -99,6 +118,8 @@ const TEAM_GEGEN = /(?:^|\s)(?:herren|damen|frauen|manner|jugend|mannschaft|team
 
 // A meeting place for a group is a social date, not a training ("Lauftreff" is one).
 const SOCIAL_TREFF = ['jugendtreff', 'seniorentreff', 'elterntreff'];
+// The card game, alone or in a compound ("Preisskat", "Skatturnier") — not "Skate", "Skating", "Muskat".
+const SKAT = /(?<!mu)skat(?![ei])/;
 
 // "1. Damen – RTHC Leverkusen": a numbered team, then an opponent after a dash.
 const TEAM_VS = /\b\d\.\s?(damen|herren|frauen|manner|mannschaft)\b.*\s[–-]\s/;
@@ -106,7 +127,7 @@ const TEAM_VS = /\b\d\.\s?(damen|herren|frauen|manner|mannschaft)\b.*\s[–-]\s/
 /**
  * What a date is for — 'training', 'spiel' or 'veranstaltung' (site/kinds.js)
  * — from its title and tags: a training word wins over a match word, a
- * celebration, trophy handover or board game is an event; with neither, the
+ * celebration, trophy handover, board or card game is an event; with neither, the
  * source's own `kind` (a single-purpose feed), else an event.
  */
 export function eventKind(title, tags = [], source = null) {
@@ -114,9 +135,10 @@ export function eventKind(title, tags = [], source = null) {
   if (t.includes('training') || t.includes('practice') || ['gym', 'activate', 'sportshall'].some((w) => hasWhole(t, w))
     || (t.match(/\p{L}*treff(?![\p{L}\p{N}])/gu) ?? []).some((w) => !SOCIAL_TREFF.includes(w))
     || hasWordStart(t, 'tryout') || hasWordStart(t, 'try-out')) return 'training';
-  // A celebration, a trophy handover or a board game is no match, whatever else the title says
+  // A celebration, a trophy handover, a board or a card game is no match, whatever else the title says
   // ("Wir feiern … – Jubiläumsspiel" is still one: a word ending in -spiel outweighs the verb, a bare "Spiel" not).
-  if (hasWordEnd(t, 'feier') || (hasWhole(t, 'feiern') && !/\p{L}spiel(?![\p{L}\p{N}])/u.test(t)) || ['feierstunde', 'ubergabe', 'brettspiel', 'game night'].some((w) => t.includes(w))) return 'veranstaltung';
+  if (hasWordEnd(t, 'feier') || (hasWhole(t, 'feiern') && !/\p{L}spiel(?![\p{L}\p{N}])/u.test(t))
+    || ['feierstunde', 'ubergabe', 'brettspiel', 'game night', 'doppelkopf'].some((w) => t.includes(w)) || SKAT.test(t)) return 'veranstaltung';
   if (hasWordEnd(t, 'spiel') || hasWordEnd(t, 'spiele')
     || ['spieltag', 'turnier', 'tourney', 'meisterschaft', 'championship', 'pokal', 'wettkampf', 'regatta', 'ligatermin'].some((w) => t.includes(w))
     || hasWordEnd(t, 'liga') || hasWordEnd(t, 'finale') || ['vs', 'derby', 'cup', 'game', 'match', 'friendly'].some((w) => hasWhole(t, w))
@@ -190,15 +212,40 @@ export function homeGame(title, location, club, kind) {
   return null;
 }
 
-const LOCATION_NOISE = /^(deutschland|germany|nordrhein-westfalen|nrw|stadtbezirk .+|regierungsbezirk .+)$/i;
+const LOCATION_NOISE = /^(deutschland|germany|nordrhein[- ]westfalen|nrw|stadtbezirk .+|regierungsbezirk .+)$/i;
+
+// A place written in capitals throughout ("SPORTHALLE BEUEL-OST GESAMTSCHULE, BONN") is set in title case. Only
+// then (ß has no capital in such a feed): in mixed text a capital word is a name ("EWE ARENA"). A short word is a
+// code and stays (TSV, GWN, DU), unless it is a common one or an abbreviation with its dot ("STR.", "ST.").
+const CAPS_SMALL = new Set(['AM', 'AN', 'AUF', 'BEI', 'DAS', 'DEM', 'DEN', 'DER', 'DES', 'DIE', 'IM', 'IN', 'UM', 'UND', 'VON', 'VOR', 'ZU', 'ZUM', 'ZUR']);
+const CAPS_SHORT = new Set(['ALT', 'AUE', 'BAD', 'DOM', 'HOF', 'NEU', 'OST', 'SEE', 'SÜD', 'TAL', 'TOR', 'UNI', 'WEG']);
+const ROMAN = /^[IVX]+$/;
+const capsOnly = (text) => !/[^\P{Ll}ß]/u.test(text);
+function titleCase(part) {
+  let lead = true;
+  return part.replace(/[\p{L}\p{M}]+/gu, (w, at) => {
+    const first = lead;
+    lead = false;
+    const title = w[0] + w.slice(1).toLowerCase();
+    if (CAPS_SMALL.has(w)) return first ? title : w.toLowerCase();
+    // A Roman numeral stays, with its dot too ("II. GYMNASIUM"); four letters are a word when a vowel is among
+    // them (not BTHV, DLRG).
+    if (ROMAN.test(w)) return w;
+    if (w.length >= 4 ? /[AEIOUYÄÖÜ]/.test(w) : CAPS_SHORT.has(w) || (w.length > 1 && part[at + w.length] === '.')) return title;
+    return w;
+  });
+}
 
 /**
  * Readable place text: geocoder tails (country, state, "Stadtbezirk …") and
  * repeated parts dropped, a bare postcode merged into the following city
- * ("53113, Bonn" → "53113 Bonn") or dropped, at most five parts.
+ * ("53113, Bonn" → "53113 Bonn") or dropped, at most five parts; a place in
+ * capitals throughout comes out in title case ("SS" stays: never a guessed ß).
  */
 export function tidyLocation(text) {
-  const parts = String(text ?? '').replace(/\s+/g, ' ').split(/\s*,\s*/).map((p) => p.trim()).filter(Boolean);
+  const whole = String(text ?? '').replace(/\s+/g, ' ');
+  const cased = capsOnly(whole) ? titleCase : (p) => p;
+  const parts = whole.split(/\s*,\s*/).map((p) => cased(p.trim())).filter(Boolean);
   const out = [];
   for (const p of parts) {
     if (LOCATION_NOISE.test(p)) continue;
@@ -236,8 +283,15 @@ function sportsByTags(tags, tagMap) {
   return tags.map((t) => map.get(fold(t))).filter(Boolean);
 }
 
+// A keyword counts at a word start; one of this length also inside a compound ("Hallenfußballturnier").
+// A shorter one is another sport's ending: "tennis" in Tischtennis, "hockey" in Unihockey. So is a long one
+// that names any long effort ("Lesemarathon", "Radmarathon"); Halbmarathon is a keyword of its own.
+const COMPOUND_KEYWORD_FROM = 8;
+const NEVER_IN_COMPOUND = new Set(['marathon']);
+
 function sportsByKeywords(text, keywords) {
-  return keywords.filter(({ k }) => hasWordStart(text, k)).map(({ sport }) => sport);
+  const inCompound = (k) => k.length >= COMPOUND_KEYWORD_FROM && !NEVER_IN_COMPOUND.has(k);
+  return keywords.filter(({ k }) => (inCompound(k) ? text.includes(k) : hasWordStart(text, k))).map(({ sport }) => sport);
 }
 
 const uniqueInOrder = (ids, order) => [...new Set(ids)].sort((a, b) => order.get(a) - order.get(b));
@@ -248,21 +302,37 @@ export function clubByAlias(ctx, ...texts) {
   return ctx.aliases.find(({ a }) => hasWhole(hay, a))?.club ?? null;
 }
 
-// A title that calls the date off ("Training fällt aus") marks it cancelled; the page strikes it.
-const CANCELLED = ['fallt aus', 'entfallt', 'abgesagt'];
+// A title that calls the date off ("Training fällt aus", "Cancelled!", "POSTPONED to 2027: …") marks it
+// cancelled; the page strikes it. "Postponed from …" is the new date, which takes place.
+const CALLED_OFF = /(?<![\p{L}\p{N}])(?:fallt aus|entfallt|abgesagt|cancell?ed|postponed(?!\W*from))(?![\p{L}\p{N}])/u;
 // … unless that very phrase says the opposite or looks back ("entfällt nicht", "ursprünglich abgesagt").
-const NOT_CALLED_OFF = /\b(?:entfallt nicht|nicht abgesagt|ursprunglich abgesagt)\b/g;
-const calledOff = (t) => {
-  const u = t.replace(NOT_CALLED_OFF, ' ');
-  return CANCELLED.some((w) => hasWhole(u, w));
-};
+const NOT_CALLED_OFF = /\b(?:entfallt nicht|nicht abgesagt|ursprunglich abgesagt|(?:not|nicht) (?:cancell?ed|postponed))\b/g;
+const calledOff = (t) => CALLED_OFF.test(t.replace(NOT_CALLED_OFF, ' '));
 
 /** Whether a title calls its date off. */
 export function titleCancels(title) {
   return calledOff(fold(title));
 }
 
-/** The source's exclusion policy, also applied to retained events after a build change. */
+// What a feed puts around a title for its own readers: FuPa's leading emoji ("⚽️ A - B"), the DBB's
+// trailing match code ("A-B, 107B611 (SpNr. 3)"). A league or team tag in brackets is content and stays.
+// The emoji may come with a skin tone and a separator of its own ("🤾🏽 – A"); all of a lead goes at once.
+const TITLE_LEAD = /^\s*(?:\p{Extended_Pictographic}[\p{Extended_Pictographic}\p{Emoji_Modifier}\uFE0F\u200D\s]*(?:[:–-]\s+)?)*/u;
+const TITLE_TAIL = /(?:\s*,\s*[0-9A-Z]{5,8}\s*\(SpNr\.\s*\d+\)\s*)+$/;
+
+/**
+ * The published title: feed furniture off both ends. Idempotent, so a kept
+ * event (run.mjs refreshEvent) and a fresh one agree; a title that is nothing
+ * else stays as it is.
+ */
+export function tidyTitle(title) {
+  return title.replace(TITLE_LEAD, '').replace(TITLE_TAIL, '') || title;
+}
+
+/**
+ * The source's exclusion policy on the published title, also applied to
+ * retained events after a build change.
+ */
 export function excludedEvent(title, tags, source) {
   const values = [title, ...tags].map(fold);
   if (source?.include?.length && !source.include.some((x) => values.some((v) => v.includes(fold(x))))) return true;
@@ -285,7 +355,8 @@ export function sourceTiming(event, source) {
  */
 export function normalizeEvent(raw, { owner, kind: ownerKind, source, ctx, window }) {
   const sourceKey = `${owner.id}/${source.id}`;
-  const title = clip(String(raw.title ?? '').trim(), MAX_TITLE);
+  // Clipped first, tidied second: a kept event's stored title is the clipped one.
+  const title = tidyTitle(clip(String(raw.title ?? '').trim(), MAX_TITLE));
   if (!title) return null;
   const tags = (raw.tags ?? []).map((t) => String(t).trim()).filter(Boolean);
   const foldedTitle = fold(title);
@@ -340,7 +411,7 @@ export function normalizeEvent(raw, { owner, kind: ownerKind, source, ctx, windo
   const location = tidyLocation(raw.location);
   const kind = eventKind(title, tags, source);
   return sourceTiming({
-    id: eventId(sourceKey, String(raw.uid), raw.recurrenceId ?? ''),
+    id: eventId(sourceKey, uidOf(raw, source, start), raw.recurrenceId ?? ''),
     club: club ? club.id : null,
     sports,
     kind,

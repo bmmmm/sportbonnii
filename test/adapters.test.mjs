@@ -74,6 +74,20 @@ test('tec: the BSV Roleber camp keeps its local times and plain-text description
   assert.equal(e.uid, 'bsvroleber.de?id=15357');
 });
 
+test('tec: the BSV Roleber calendar is the whole club\'s — a date has a sport only when its title names one', async () => {
+  const registry = await loadRegistry();
+  const club = registry.clubs.find((c) => c.id === 'bsv-roleber');
+  const source = club.sources.find((s) => s.id === 'tec');
+  const ctx = buildContext(registry);
+  const [camp] = (await tec.fetchEvents(source, ctxFor(() => fx('tec/bsvroleber.json')))).events;
+  const sports = (title) => normalizeEvent({ ...camp, title }, { owner: club, kind: 'club', source, ctx, window: WINDOW }).sports.join();
+  assert.equal(sports(camp.title), 'fussball', camp.title);
+  assert.equal(sports('Hallenfußballturnier der E-Jugend'), 'fussball');
+  // live 2026-11-30: every date of the calendar, an open sports day for children
+  assert.equal(sports('Open Sunday für Kids'), 'sonstiges');
+  assert.equal(sports('Jahreshauptversammlung'), 'sonstiges');
+});
+
 test('tec: off-origin next_rest_url is not followed and marks the result partial', async () => {
   const page = JSON.parse(fx('tec/bsvroleber.json'));
   page.next_rest_url = 'http://169.254.169.254/latest/meta-data/';

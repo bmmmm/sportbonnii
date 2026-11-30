@@ -253,10 +253,22 @@ export function descriptionText(raw) {
   return HTML_MARK.test(text) ? htmlToText(text) : text.trim();
 }
 
+/** Google Calendar wraps a description's links in its redirect (google.com/url?q=…): the target, else the href as it is. */
+function unwrapRedirect(href) {
+  let u;
+  try {
+    u = new URL(href);
+  } catch {
+    return href;
+  }
+  if (!/^(?:www\.)?google\.com$/.test(u.hostname) || u.pathname !== '/url') return href;
+  return u.searchParams.get('q') || u.searchParams.get('url') || href;
+}
+
 /** The first link of an HTML description — the event's url when the feed gives none. */
 function htmlLink(raw) {
   const m = /<a\b[^>]*\bhref\s*=\s*["']([^"']+)["']/i.exec(String(raw));
-  return m ? safeHttpUrl(m[1].replace(/&amp;/g, '&')) : null;
+  return m ? safeHttpUrl(unwrapRedirect(m[1].replace(/&amp;/g, '&'))) : null;
 }
 
 function toRaw(ev, start, end, recurrenceId, hint) {

@@ -116,4 +116,15 @@ test('descriptions: real HTML is converted, plain text with angle brackets is ke
     'SUMMARY:Sichtung', 'DESCRIPTION:<a href="https://club.example/anmeldung">Hier anmelden</a>', 'END:VEVENT', 'END:VCALENDAR'].join('\r\n');
   const [e] = parseIcal(ics, windowMs(WINDOW)).events;
   assert.deepEqual([e.description, e.url], ['Hier anmelden', 'https://club.example/anmeldung'], 'the link survives as the url');
+  // Google wraps a description's links in its own redirect (live 2026-11-30, Telekom Baskets): the target is the link.
+  const linked = (href) => parseIcal(ics.replace('https://club.example/anmeldung', href), windowMs(WINDOW)).events[0].url;
+  assert.equal(linked('https://www.google.com/url?q=https://www.ticket-onlineshop.com/ols/bonn/&amp;sa=D&amp;source=calendar&amp;usd=2&amp;usg=AOvVaw0'), 'https://www.ticket-onlineshop.com/ols/bonn/');
+  assert.equal(linked('https://google.com/url?url=https%3A%2F%2Fclub.example%2Fa%3Fb%3D1%26c%3D2'), 'https://club.example/a?b=1&c=2');
+  assert.equal(linked('https://www.google.com/url?q=javascript:alert(1)'), null, 'the target passes the same check as any link');
+  assert.equal(linked('https://www.google.com/url?sa=D'), 'https://www.google.com/url?sa=D', 'no target: as it is');
+  assert.equal(linked('https://www.google.com/maps?q=https://club.example/'), 'https://www.google.com/maps?q=https://club.example/', 'only the redirect path');
+  assert.equal(linked('https://club.example/url?q=https://other.example/'), 'https://club.example/url?q=https://other.example/', 'only Google\'s');
+  assert.equal(linked('https://notgoogle.com/url?q=https://other.example/'), 'https://notgoogle.com/url?q=https://other.example/', 'a host that only ends like it');
+  assert.equal(linked('https://google.com.evil.example/url?q=https://other.example/'), 'https://google.com.evil.example/url?q=https://other.example/');
+  assert.equal(linked('https://www.google.com/url?q=&amp;url=https://club.example/a'), 'https://club.example/a', 'an empty q is no target');
 });

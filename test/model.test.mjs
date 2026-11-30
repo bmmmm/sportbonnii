@@ -3,12 +3,13 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { normalizeEvent, buildContext, eventId, clip, fold, clubByAlias, homeGame } from '../pipeline/model.mjs';
+import { normalizeEvent, buildContext, eventId, clip, fold, clubByAlias, homeGame, tidyTitle } from '../pipeline/model.mjs';
 import { htmlToText, singleLineText, decodeEntities, safeHttpUrl } from '../pipeline/text.mjs';
 import { toBerlinIso, zonedToUtc, berlinDate, addMonths } from '../pipeline/tz.mjs';
 import { windowFor } from '../pipeline/run.mjs';
 import { loadRegistry } from '../pipeline/registry.mjs';
 import { checkEvent } from '../pipeline/contract.mjs';
+import { venueIndex } from '../site/venue.js';
 
 const registry = await loadRegistry();
 const ctx = buildContext(registry);
@@ -51,6 +52,84 @@ test('a title that calls the date off marks it cancelled', () => {
   assert.equal(asClub({ title: 'Nachholspiel gegen TuS Pützchen abgesagt' }).status, 'cancelled', 'a replay can be called off');
   assert.equal(asClub({ title: 'Training für Nicht-Schwimmer fällt aus' }).status, 'cancelled', 'nicht elsewhere in the title');
   assert.equal(asClub({ title: 'Training (ursprünglich 18 Uhr) fällt aus' }).status, 'cancelled', 'ursprünglich elsewhere');
+  // English calendars (live 2026-11-30, RCBRS): a postponed date does not take place, its new one does.
+  assert.equal(asClub({ title: 'Cancelled! Men\'s Training' }).status, 'cancelled');
+  assert.equal(asClub({ title: 'Game canceled' }).status, 'cancelled', 'one l too');
+  assert.equal(asClub({ title: 'POSTPONED to 2027: Men\'s Regionalliga Home vs. Essen' }).status, 'cancelled');
+  assert.equal(asClub({ title: 'POSTPONED: Men\'s Regionalliga Away in Ruhrpott' }).status, 'cancelled');
+  assert.equal(asClub({ title: 'Men\'s Regionalliga Home vs. Essen (rescheduled)' }).status, 'confirmed');
+  assert.equal(asClub({ title: 'Home vs. Essen (postponed from 12 Oct)' }).status, 'confirmed', 'the new date');
+  assert.equal(asClub({ title: 'Training not cancelled' }).status, 'confirmed', 'negated');
+  assert.equal(asClub({ title: 'Game not postponed' }).status, 'confirmed');
+  assert.equal(asClub({ title: 'Home vs. Essen (postponed – from 12 Oct)' }).status, 'confirmed', 'whatever stands before "from"');
+  assert.equal(asClub({ title: 'Training nicht cancelled' }).status, 'confirmed', 'a German negation of the English word');
+  assert.equal(asClub({ title: 'Unabgesagt: Training' }).status, 'confirmed', 'whole words only, at the start too');
+});
+
+test('title: feed furniture goes from both ends; the id and what is read from the title stay', () => {
+  const fupa = asClub({ title: '⚽️ SV Ennert 1911 - Bonner SV Roleber' });
+  assert.equal(fupa.title, 'SV Ennert 1911 - Bonner SV Roleber');
+  assert.equal(fupa.id, asClub({ title: 'SV Ennert 1911 - Bonner SV Roleber' }).id, 'the id is the uid\'s');
+  const dbb = asClub({ title: 'Bonner SV Roleber-Telekom Baskets Bonn 5, 107B611 (SpNr. 3)' });
+  assert.equal(dbb.title, 'Bonner SV Roleber-Telekom Baskets Bonn 5');
+  assert.equal(dbb.kind, 'veranstaltung', 'the match code names no kind (the DBB source carries it)');
+  // A league or team tag is content.
+  for (const t of ['SSF Dragons Bonn - ETV Hamburg (1. FBL Damen, FD)', 'TTC BW Brühl-Vochem - SSF Bonn (ELL)', '1. FC Köln II - Bonner SC 2:0', 'U12, 3 gegen 3 (Halle)']) assert.equal(tidyTitle(t), t);
+  assert.equal(asClub({ title: '⚽️' }).title, '⚽️', 'a title that is nothing else stays');
+  // A skin tone belongs to its emoji, and so does the separator a feed sets after it.
+  assert.equal(tidyTitle('🤾🏽 HSG Geislar - TV Palmersheim'), 'HSG Geislar - TV Palmersheim');
+  assert.equal(tidyTitle('⚽️ – Bonner SC - SV Rödinghausen'), 'Bonner SC - SV Rödinghausen');
+  assert.equal(tidyTitle('🏀: Training'), 'Training');
+  for (const t of ['– Training', '- A - B', 'A - B ⚽️', '1. Herren – ⚽️']) assert.equal(tidyTitle(t), t, 'without a leading emoji nothing goes');
+  for (const t of ['⚽️ A - B', '⚽️⚽️  A - B', '⚽️ – ⚽️ A', '⚽️ - - A', '🤾🏽: A', '⚽️ –', 'A-B , 107B611 (SpNr. 3)', 'A-B, 107B611 (SpNr. 3), 107B612 (SpNr. 4)', '⚽️']) {
+    assert.equal(tidyTitle(tidyTitle(t)), tidyTitle(t), `${t}: tidying a tidy title changes nothing`);
+  }
+  // include and exclude read the published title, as the replay over kept events does.
+  assert.equal(asClub({ title: '🏖️ Ferien' }, { ...clubSource, exclude: ['=Ferien'] }), null);
+  assert.ok(asClub({ title: '⚽️ Bonner SC - SV Rödinghausen' }, { ...clubSource, include: ['Bonner SC'] }));
+  const long = asClub({ title: `⚽️ ${'Wort '.repeat(80)}` });
+  assert.ok(long.title.startsWith('Wort') && long.title.endsWith('…') && long.title.length <= 200, 'clipped, then tidied');
+});
+
+test('location: geocoder tails go, with a hyphen or without', () => {
+  assert.equal(asClub({ location: 'Schulzentrum Much, Fritz-Wilhelm-Straße, Nordrhein Westfalen' }).location, 'Schulzentrum Much, Fritz-Wilhelm-Straße');
+  assert.equal(asClub({ location: 'Sportpark Nord, 53117, Bonn, Nordrhein-Westfalen, Deutschland' }).location, 'Sportpark Nord, 53117 Bonn');
+});
+
+test('location: a place in capitals throughout is set in title case; codes, mixed text, home and the venue stay', () => {
+  const loc = (location) => asClub({ location }).location;
+  assert.equal(loc('SPORTANLAGE AM HALFENHOF, FORSBACH'), 'Sportanlage am Halfenhof, Forsbach');
+  assert.equal(loc('AM SPORTPLATZ, BAD HONNEF-AEGIDIENBERG'), 'Am Sportplatz, Bad Honnef-Aegidienberg', 'a small word leads its part; Bad is a word');
+  assert.equal(loc('SPORTHALLE RINGSTRASSE, 53225, BONN'), 'Sporthalle Ringstrasse, 53225 Bonn', 'no ß is guessed');
+  assert.equal(loc('KLEISTSTRAßE (MH), MÜLHEIM/RUHR'), 'Kleiststraße (MH), Mülheim/Ruhr', 'ß is the one lowercase letter such a feed has');
+  assert.equal(loc('GESAMTSCHULE SÜD (DU), DUISBURG'), 'Gesamtschule Süd (DU), Duisburg');
+  assert.equal(loc('GWN-ARENA, NÜMBRECHT'), 'GWN-Arena, Nümbrecht');
+  assert.equal(loc('TSV BAYER SPORTCENTER, DORMAGEN'), 'TSV Bayer Sportcenter, Dormagen');
+  assert.equal(loc('GUSTAV-HEINEMANN-SCHULZENTRUM (GHZ1), DINSLAKEN-HIESFELD'), 'Gustav-Heinemann-Schulzentrum (GHZ1), Dinslaken-Hiesfeld');
+  assert.equal(loc('AC2 AACHEN GILLESBACHTAL'), 'AC2 Aachen Gillesbachtal');
+  assert.equal(loc('GYMNASIUM KOBLENZER STR., DÜSSELDORF'), 'Gymnasium Koblenzer Str., Düsseldorf', 'an abbreviation with its dot');
+  assert.equal(loc('SPORTHALLE CORNELIUSFELD, ST. TÖNIS, TÖNISVORST'), 'Sporthalle Corneliusfeld, St. Tönis, Tönisvorst');
+  assert.equal(loc('SPORTHALLE ST.AUGUSTIN-NIEDERPLEIS II'), 'Sporthalle St.Augustin-Niederpleis II');
+  assert.equal(loc('HALLE VIII, BTHV BONN'), 'Halle VIII, BTHV Bonn', 'no vowel, no word; a Roman numeral');
+  assert.equal(loc('HALLE II. GYMNASIUM, XI. BEZIRK'), 'Halle II. Gymnasium, XI. Bezirk', 'a Roman numeral with its dot stays one');
+  assert.equal(loc('KÖLNER WEG 12, BONN'), 'Kölner Weg 12, Bonn', 'short words of an address');
+  assert.equal(loc('AUF DEM HÜGEL 6, BONN'), 'Auf dem Hügel 6, Bonn');
+  assert.equal(loc('SPORTPLATZ VOR DEM TOR, ALT-TANNENBUSCH'), 'Sportplatz vor dem Tor, Alt-Tannenbusch');
+  assert.equal(loc('UNI BONN, HALLE AM SEE'), 'Uni Bonn, Halle am See');
+  assert.equal(loc('NEU-ISENBURG, DJK ARENA'), 'Neu-Isenburg, DJK Arena', 'a club code is no word');
+  for (const mixed of ['EWE ARENA, Maastrichter Str. 1, 26123 Oldenburg (Oldb)', 'Spielort offen', 'Sporthalle Ringstrasse, Bonn', 'IGIS Köln']) assert.equal(loc(mixed), mixed);
+
+  const hsg = registry.clubs.find((c) => c.id === 'hsg-geislar-oberkassel');
+  const game = (o) => normalizeEvent(raw(o), { owner: hsg, kind: 'club', source: hsg.sources[0], ctx, window: WINDOW });
+  const home = game({ title: 'mD3 HSG vs. TV PALMERSHEIM', location: 'SPORTHALLE BEUEL-OST GESAMTSCHULE, BONN' });
+  assert.equal(home.location, 'Sporthalle Beuel-Ost Gesamtschule, Bonn');
+  assert.equal(venueIndex(home.location, hsg.venues), 0);
+  for (const [title, location] of [['Pokalrunde', 'SPORTHALLE BEUEL-OST GESAMTSCHULE'], ['Pokalrunde', 'SPORTHALLE PENNENFELD, BONN'], ['Pokalrunde', 'PETER-WEBER-HALLE KUCHENHEIM, 53881, EUSKIRCHEN']]) {
+    const e = game({ title, location });
+    assert.notEqual(e.location, location);
+    assert.equal(e.home, homeGame(title, location, hsg, e.kind), `${location}: home is read the same from either spelling`);
+    assert.equal(venueIndex(e.location, hsg.venues), venueIndex(location, hsg.venues));
+  }
 });
 
 test('timed events: Berlin offset, end before start becomes null', () => {
@@ -61,6 +140,32 @@ test('timed events: Berlin offset, end before start becomes null', () => {
   assert.equal(asClub({ endMs: ms('2026-10-20T16:00:00Z') }).end, null);
   assert.equal(e.id, eventId('bonner-thv/termine', 'u1', ''));
   assert.notEqual(asClub({ recurrenceId: 'x' }).id, e.id);
+});
+
+test('a feed whose UIDs do not last: the id comes from the event\'s link, or from its start and title', () => {
+  // FuPa (live 2026-11-30): a new UID with every refresh of its cache; the match page names the game.
+  const match = { uid: 'e2b212088ab2bf3abf9bb4cf6f844a37', title: '⚽️ Viktoria Köln - Bonner SC', url: 'https://www.fupa.net/match/fc-viktoria-koeln-m1-bonner-sc-m1-260704?utm_source=fupa&utm_medium=calendarabo' };
+  const link = { ...clubSource, uid: 'link' };
+  const a = asClub(match, link);
+  assert.equal(a.id, eventId('bonner-thv/termine', 'https://www.fupa.net/match/fc-viktoria-koeln-m1-bonner-sc-m1-260704', ''), 'the link without its query');
+  assert.equal(a.url, match.url, 'the published link keeps it');
+  const later = { ...match, uid: 'c4ca4238a0b923820dcc509a6f75849b', title: '⚽️ Viktoria Köln - Bonner SC 4:1', startMs: ms('2026-10-21T17:00:00Z'), endMs: ms('2026-10-21T18:30:00Z') };
+  assert.equal(asClub(later, link).id, a.id, 'a new UID, the result and a new kick-off leave it');
+  assert.notEqual(asClub({ ...match, url: 'https://www.fupa.net/match/sc-altendorf-ersdorf-m1-bonner-sc-m1-260705' }, link).id, a.id);
+  assert.equal(asClub(match).id, eventId('bonner-thv/termine', match.uid, ''), 'without the setting the feed\'s UID counts');
+  // mytischtennis: a random UID with every request and no link — start and title, as the feed wrote it.
+  const game = { uid: '045422f7-8bc3-4dc3-a534-23568358de18', title: 'SSF Bonn vs TTC DJK Hennef (ELL)' };
+  const byStart = { ...clubSource, uid: 'start-title' };
+  const b = asClub(game, byStart);
+  assert.equal(b.id, eventId('bonner-thv/termine', '2026-10-20T19:00:00+02:00|SSF Bonn vs TTC DJK Hennef (ELL)', ''));
+  assert.equal(asClub({ ...game, uid: '9cbade41-3cda-4ec2-b958-ebdff4d2e180' }, byStart).id, b.id, 'a new UID per request leaves it');
+  assert.notEqual(asClub({ ...game, startMs: ms('2026-10-27T18:00:00Z'), endMs: ms('2026-10-27T19:30:00Z') }, byStart).id, b.id, 'another day is another game');
+  assert.notEqual(asClub({ ...game, title: 'SSF Bonn II vs TTC Vernich III (E1BL)' }, byStart).id, b.id);
+  assert.equal(asClub(game, link).id, b.id, 'link falls back for an event without one');
+  assert.equal(asClub({ ...game, url: 'https://x.example/spielplan' }, byStart).id, b.id, 'start-title never reads the link');
+  assert.notEqual(asClub({ ...game, recurrenceId: 'r1' }, byStart).id, b.id, 'a series instance keeps its recurrence id');
+  const allDay = { ...game, allDay: true, startDate: '2026-10-24', endDate: '2026-10-25' };
+  assert.equal(asClub(allDay, byStart).id, eventId('bonner-thv/termine', '2026-10-24|SSF Bonn vs TTC DJK Hennef (ELL)', ''));
 });
 
 test('only opted-in midnight placeholders become date-only events with an unknown time', () => {
@@ -118,6 +223,31 @@ test('club sources: a multi-sport club narrows by the title, else sonstiges — 
   assert.deepEqual(asClub({ title: 'Fußball-Freundschaftsspiel' }).sports, ['sonstiges'], 'keywords outside the club do not apply');
   assert.deepEqual(asClub({ title: 'Saisonstart' }, { ...clubSource, sports: ['tennis'] }).sports, ['tennis']);
   assert.equal(asClub({}).club, 'bonner-thv');
+});
+
+test('sports: a keyword of 8 letters or more also counts inside a compound, a shorter one only at a word start', () => {
+  const owner = { ...club, sports: ['fussball', 'hockey', 'floorball', 'tennis', 'tischtennis', 'leichtathletik', 'turnen'] };
+  const sports = (title) => normalizeEvent(raw({ title }), { owner, kind: 'club', source: clubSource, ctx, window: WINDOW }).sports;
+  assert.deepEqual(sports('Hallenfußballturnier der E-Jugend'), ['fussball']);
+  assert.deepEqual(sports('Herbst: Fußballcamp'), ['fussball']);
+  assert.deepEqual(sports('Kinderleichtathletik'), ['leichtathletik']);
+  assert.deepEqual(sports('Unihockey für Kinder'), ['floorball'], '"hockey" is short: not inside Unihockey');
+  assert.deepEqual(sports('Tischtennis-Turnier'), ['tischtennis'], 'nor "tennis" inside Tischtennis');
+  assert.deepEqual(sports('Kinderturnen'), ['sonstiges'], '"turnen" is short');
+  assert.deepEqual(sports('Open Sunday für Kids'), ['sonstiges']);
+  assert.deepEqual(sports('Jahreshauptversammlung'), ['sonstiges']);
+  assert.deepEqual(asPlatform({ title: 'Bonner Schülertriathlon' }).sports, ['triathlon']);
+  // The line is drawn at 8 letters: "schwimm" and "kletter" (7) count at a word start only.
+  const water = { ...club, sports: ['schwimmen', 'klettern', 'leichtathletik', 'radsport'] };
+  const of = (title) => normalizeEvent(raw({ title }), { owner: water, kind: 'club', source: clubSource, ctx, window: WINDOW }).sports;
+  assert.deepEqual(of('Schwimmfest der Jugend'), ['schwimmen']);
+  assert.deepEqual(of('Babyschwimmen'), ['sonstiges'], '7 letters: not inside a compound');
+  assert.deepEqual(of('Kinderklettern'), ['sonstiges']);
+  // "marathon" is long but names any long effort: at a word start only. Halbmarathon is a keyword of its own.
+  assert.deepEqual(of('Bonn-Marathon'), ['leichtathletik']);
+  assert.deepEqual(of('Bonner Halbmarathon'), ['leichtathletik']);
+  assert.deepEqual(of('Lesemarathon in der Bücherei'), ['sonstiges']);
+  assert.deepEqual(of('Radmarathon Rhein-Sieg'), ['sonstiges'], 'cycling by its own keywords, not athletics by this one');
 });
 
 test('platform sources: tagMap, then keywords, then the aliased club, else sonstiges', () => {

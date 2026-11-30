@@ -10,10 +10,7 @@
   "sources": [
     {
       "id": "tec",
-      "note": "TEC REST API; the ICS export only carries the current list page. No categories, and every date since 2025 is football (checked 2026-10-15), so the source is football",
-      "sports": [
-        "fussball"
-      ],
+      "note": "TEC REST API; the ICS export only carries the current list page. No categories: a date gets a sport from its title alone (the football camps name theirs), anything else is club-wide — on 2026-11-30 all five dates are Open Sunday für Kids, an open sports day for children at Turnhalle Heideweg",
       "type": "tec",
       "url": "https://bsvroleber.de/wp-json/tribe/events/v1/events"
     },
@@ -26,6 +23,7 @@
         "fussball"
       ],
       "type": "ical",
+      "uid": "link",
       "url": "https://api.fupa.net/v1/teams/bonner-sv-roleber-m1-2026-27/matches.ics"
     },
     {
@@ -48,6 +46,7 @@
         "tischtennis"
       ],
       "type": "ical",
+      "uid": "start-title",
       "url": "https://www.mytischtennis.de/community/exportICSCalendar?teamIds=3105822,3108025"
     }
   ],
