@@ -139,15 +139,16 @@ store index — run installs unsandboxed.
   from its fallback copy gets `fallback` instead, with the copy's day.
 - `pipeline/fallback.mjs` + `registry/fallback/<owner>/<source>.ics` — the
   answer of a source that refuses the build's address, kept in the registry
-  (`fallback`: the day it was taken; iCal sources only). The run asks the
+  (`fallback`: the day it last agreed with the source; iCal sources only). The run asks the
   source first and reads the copy only when that fails — never for a blocked
   address; the source's state is then ok, and the warning says which day is
   shown. The validator refuses a `fallback` without its file and a file
   without its source. `pnpm run fallback` writes both, and nothing when the
-  answer holds no date in the window — nor when its dates equal the copy's
-  and that copy is under `KEEP_DAYS` (7) old. `scripts/refresh-fallback.sh`
-  is the scheduled form: fast-forward main from every remote, refresh, and
-  only when the registry changed test, commit and push; no force, no merge.
+  answer holds no date in the window; dates equal to the copy's leave the
+  file alone and move only the day. `scripts/refresh-fallback.sh` is the
+  scheduled form: fast-forward main from every remote, refresh, and when the
+  registry changed (once a day: the day) test, commit and push; no force, no
+  merge.
 - `site/` — shipped byte for byte: `index.html`, `404.html`, `style.css`,
   `app.js` (wiring), `data.js` (the only `fetch`), `state.js` (hash codec,
   filters, chip counts, sole `history` writer; the search via `clipQuery` —
@@ -239,8 +240,8 @@ store index — run installs unsandboxed.
 - A fallback copy is as old as its last refresh: a match moved since then
   shows its old time until `scripts/refresh-fallback.sh` runs from an address
   the source serves (not a GitHub runner; a daily scheduled task on the
-  maintainer's machine does it). The day beside the source is the day the
-  copy was written, so it may trail the last check by up to `KEEP_DAYS`.
+  maintainer's machine does it). The day beside the source is the day of
+  the last refresh that reached the source, whether or not a date had moved.
   Live 2026-11-30: mytischtennis.de answers the Pages runner with 429 on
   every run since 2026-11-04 and any other address at once — the two
   `spiele-tischtennis` sources keep a copy. The feed issues new UIDs and
