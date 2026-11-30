@@ -31,7 +31,12 @@ export const LUMINANCE = { min: 0.118, max: 0.3 };
 
 const CLUB_FIELDS = new Set(['id', 'name', 'sports', 'district', 'website', 'aliases', 'active', 'sources', 'venues']);
 const PLATFORM_FIELDS = new Set(['id', 'name', 'website', 'sources']);
-const SOURCE_FIELDS = new Set(['id', 'type', 'url', 'enabled', 'note', 'sports', 'tagMap', 'exclude', 'include', 'params', 'expectEmpty', 'kind', 'midnightTimeUnknown', 'reviewAfter', 'uid']);
+const SOURCE_FIELDS = new Set(['id', 'type', 'url', 'enabled', 'note', 'sports', 'tagMap', 'exclude', 'include', 'params', 'expectEmpty', 'kind', 'midnightTimeUnknown', 'reviewAfter', 'uid', 'fallback']);
+/** The adapters whose answer can be kept as a fallback file: one request, one document. */
+export const FALLBACK_TYPES = ['ical'];
+/** Where a source's fallback copy lies, relative to the registry directory. */
+export const fallbackPath = (ownerId, sourceId) => `fallback/${ownerId}/${sourceId}.ics`;
+const isDay = (v) => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) && Number.isFinite(Date.parse(v)) && new Date(v).toISOString().slice(0, 10) === v;
 /** What a source's `uid` may name: where an event's identity comes from when the feed's own UIDs do not last (model.mjs `uidOf`). */
 export const UID_FROM = ['link', 'start-title'];
 const SPORT_FIELDS = new Set(['id', 'label', 'emoji', 'colour', 'keywords']);
@@ -256,6 +261,7 @@ export function validateRegistry({ clubs: clubsDoc, sports: sportsDoc }, { texts
 
   const ownerIds = new Set();
   const sourceUrls = new Map();
+  const fallbacks = new Set(); // the fallback copies the sources name
   const labels = new Map();
   const checkOwner = (o, i, kind) => {
     const at = `${kind}[${i}]${o?.id ? ` (${o.id})` : ''}`;
@@ -315,7 +321,12 @@ export function validateRegistry({ clubs: clubsDoc, sports: sportsDoc }, { texts
       }
       if (src.uid !== undefined && !UID_FROM.includes(src.uid)) err(`${sat}: uid must be one of ${UID_FROM.join(', ')}`);
       if (src.note !== undefined && !isText(src.note)) err(`${sat}: note must be non-empty text`);
-      if (src.reviewAfter !== undefined && (typeof src.reviewAfter !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(src.reviewAfter) || !Number.isFinite(Date.parse(src.reviewAfter)) || new Date(src.reviewAfter).toISOString().slice(0, 10) !== src.reviewAfter)) err(`${sat}: reviewAfter must be a calendar date (YYYY-MM-DD)`);
+      if (src.reviewAfter !== undefined && !isDay(src.reviewAfter)) err(`${sat}: reviewAfter must be a calendar date (YYYY-MM-DD)`);
+      if (src.fallback !== undefined) {
+        if (!isDay(src.fallback)) err(`${sat}: fallback must be the calendar date (YYYY-MM-DD) its copy was taken — \`pnpm run fallback\` writes both`);
+        else if (!FALLBACK_TYPES.includes(src.type)) err(`${sat}: fallback is for ${FALLBACK_TYPES.join(', ')} sources only`);
+        else if (typeof o.id === 'string' && typeof src.id === 'string') fallbacks.add(fallbackPath(o.id, src.id));
+      }
       if (src.sports !== undefined) {
         if (!Array.isArray(src.sports) || src.sports.length === 0) err(`${sat}: sports must list at least one sport`);
         else if (new Set(src.sports).size !== src.sports.length) err(`${sat}: sports lists a sport twice`);
@@ -362,6 +373,10 @@ export function validateRegistry({ clubs: clubsDoc, sports: sportsDoc }, { texts
   });
 
   // --- files: canonical text, one club or platform per file named after its id
+  if (texts?.fallbacks) {
+    for (const path of fallbacks) if (!texts.fallbacks.includes(path)) err(`${path} is missing: a source names a fallback copy that is not there — run \`pnpm run fallback\``);
+    for (const path of texts.fallbacks) if (!fallbacks.has(path)) err(`${path} belongs to no source with \`fallback\` — remove the file or set the field`);
+  }
   if (texts) {
     if (texts.sports !== undefined && texts.sports !== canonicalJson(sportsDoc)) err('sports.json is not in canonical form — run `pnpm run registry:fmt`');
     for (const f of texts.files ?? []) {
@@ -414,10 +429,18 @@ export async function readRegistry(dir = REGISTRY_DIR) {
     files.push(...own.sort((a, b) => byId(a.doc, b.doc)));
   }
   const sports = await readFile(join(dir, 'sports.json'), 'utf8');
+  // The fallback copies as `fallback/<owner>/<file>`: the validator matches them with the sources that name one.
+  const fallbacks = [];
+  const within = async (path) => readdir(join(dir, path), { withFileTypes: true }).catch((e) => { if (e.code === 'ENOENT') return []; throw e; });
+  for (const owner of await within('fallback')) {
+    if (!owner.isDirectory()) { fallbacks.push(`fallback/${owner.name}`); continue; }
+    for (const f of await within(`fallback/${owner.name}`)) fallbacks.push(`fallback/${owner.name}/${f.name}`);
+  }
+  fallbacks.sort();
   const ofKind = (kind) => files.filter((f) => f.kind === kind).map((f) => f.doc);
   return {
     docs: { clubs: { clubs: ofKind('clubs'), platforms: ofKind('platforms') }, sports: parseFile('sports.json', sports) },
-    texts: { sports, files },
+    texts: { sports, files, fallbacks },
   };
 }
 
