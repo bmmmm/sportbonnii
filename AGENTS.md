@@ -75,7 +75,10 @@ store index — run installs unsandboxed.
   home match takes its place from the club's page (a second request, only
   when there is one); an away match has none. An answer that is not the
   portal's page is an error naming what came instead: the page's title (one
-  line, at most `MAX_TITLE` characters, or „no title") and its length.
+  line, at most `MAX_TITLE` characters, or „no title") — and nothing that
+  differs between two answers of one outage, since the message is kept in
+  status.json: no length of the page, and „…" for a UUID, a hex token of 16+
+  characters and a run of 6+ digits in the title.
   `ical` takes an event's link from an HTML description when the feed gives
   none, unwrapping Google's redirect (`google.com/url?q=`). `tec` follows
   `next_rest_url` on the source's site, with or without `www.`.
