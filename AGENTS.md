@@ -411,11 +411,13 @@ store index — run installs unsandboxed.
   the count takes the focus. It stands above the list so that the unusual
   sports are seen, and must not make the page jump: `render` writes it in
   the pass that writes the list (never a frame later — the gate measures the
-  first row at the first paint and again afterwards, at 320, 390, 820, 1000
-  and 1100 px), and every line of an entry is one line cut with an ellipsis,
+  first row at the first paint and again afterwards, at 320, 390, 820, 1000,
+  1100 and 1280 px), and every line of an entry is one line cut with an ellipsis,
   so its height does not depend on the titles. Up to 640 px the entries are
   one row that scrolls inside the strip, like the sport chips; above that a
-  grid within the page (one row from 1000 px). In reading and tab order it
+  grid within the page: three entries to a row, from 1000 px one row whose
+  entries share its width (each at most 22rem) — no room stays free beside
+  a text that is cut (gate-checked). In reading and tab order it
   follows the filters and the count and precedes the list; it is a labelled
   `aside` and no live region (the count announces a filter change).
 - A club's whole calendar is always one click away: every club link
