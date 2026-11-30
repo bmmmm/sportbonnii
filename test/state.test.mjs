@@ -215,7 +215,7 @@ test('subscription: the feed of exactly the view where one is published, else th
   assert.deepEqual(broader({ sport: ['rugby', 'tennis'] }), ['alle.ics', false, 'Sportart'], 'two sports have no feed of their own');
   assert.deepEqual(subscription(every({ verein: 'bsv-roleber', sport: ['fussball'] }), ctx).pageOnly, ['Sportart'], 'a club with a sport has no feed of its own');
   assert.deepEqual(broader({ verein: 'bsv-roleber', sport: ['fussball'] }), ['verein-bsv-roleber.ics', true, ''], '… but every date of this club is football: its feed is the view, and no hint says it holds more');
-  assert.deepEqual(broader({ verein: 'bsv-roleber', sport: ['fussball', 'rugby'], q: 'kreisliga' }), ['verein-bsv-roleber.ics', false, 'Sportart,Suche']);
+  assert.deepEqual(broader({ verein: 'bsv-roleber', sport: ['fussball', 'rugby'], q: 'kreisliga' }), ['verein-bsv-roleber.ics', false, 'Suche'], 'the sport takes no date from this club\'s feed, the search does');
   assert.deepEqual(broader({ sport: ['rugby'], art: ['training'] }), ['sport-rugby.ics', false, 'Art']);
   assert.deepEqual(broader({ art: ['spiel', 'training'], ort: 'heim' }), ['alle_ohne-auswaerts.ics', false, 'Art']);
   assert.deepEqual(broader({ art: ['spiel'], ort: 'auswaerts' }), ['alle_spiele.ics', false, 'Spielort']);
@@ -227,6 +227,22 @@ test('subscription: the feed of exactly the view where one is published, else th
   assert.deepEqual(broader({ sport: ['tennis'], alter: 'jugend' }), ['sport-tennis.ics', false, 'Alter']);
   assert.deepEqual(broader({ sport: ['tennis'], alter: 'jugend', art: ['spiel'], ort: 'heim' }), ['sport-tennis.ics', false, 'Art,Spielort,Alter']);
   assert.equal(subscription(every({ alter: 'jugend', klasse: ['u7'] }), ctx).file, 'alle_jugend-u7.ics', 'without the events every variant counts as published');
+});
+
+test('subscription: the hint names only the filters that take a date out of the offered feed', async () => {
+  const { subscription } = await import('../site/state.js');
+  const named = (o, evs = events) => { const r = subscription(every(o), ctx, evs); return [r.file, r.exact, r.pageOnly.join()]; };
+  // A club with one sport: the sport restricts nothing, the kind does.
+  const rugby = { verein: 'rc-bonn-rhein-sieg', sport: ['rugby'], art: ['training'] };
+  assert.deepEqual(subscription(every(rugby), ctx).pageOnly, ['Sportart', 'Art'], 'by the state alone both are outside the feed');
+  assert.deepEqual(named(rugby), ['verein-rc-bonn-rhein-sieg.ics', false, 'Art'], 'the club plays rugby only: "Sportart" is not named');
+  assert.deepEqual(named({ ...rugby, q: 'rugby' }), ['verein-rc-bonn-rhein-sieg.ics', false, 'Art'], 'a search every date of the feed matches is not named either');
+  assert.deepEqual(named({ ...rugby, q: 'gibtesnicht' }), ['verein-rc-bonn-rhein-sieg.ics', false, 'Art,Suche'], 'a filter that empties the view is named');
+  assert.deepEqual(named({ verein: 'bonn-gamecocks', sport: ['american-football'], art: ['training'] }), ['verein-bonn-gamecocks.ics', true, ''], 'a club with trainings of one sport only: its feed is the view');
+  // The same club with a second sport: now the sport removes dates and is named.
+  const club = events.filter((e) => e.club === 'rc-bonn-rhein-sieg');
+  const other = { ...club.find((e) => e.kind === 'training'), id: 'x'.repeat(64), sports: ['tennis'] };
+  assert.deepEqual(named(rugby, [...events, other]), ['verein-rc-bonn-rhein-sieg.ics', false, 'Sportart,Art']);
 });
 
 test('club directory state from the source status', async () => {

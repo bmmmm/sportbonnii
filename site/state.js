@@ -324,15 +324,26 @@ export function feedTitle(v, ctx) {
 /** The filters a subscription can leave to the page, in the order the page names them. */
 export const PAGE_ONLY = ['Sportart', 'Art', 'Spielort', 'Alter', 'Suche'];
 
+/** What of a state each of them is: laid over a feed's own state, it shows which dates that filter alone takes out of the feed. */
+const PAGE_FILTER = {
+  Sportart: (state) => ({ sport: state.sport }),
+  Art: (state) => ({ art: state.art }),
+  Spielort: (state) => ({ ort: state.ort }),
+  Alter: (state) => ({ alter: state.alter, klasse: state.klasse }),
+  Suche: (state) => ({ q: state.q }),
+};
+
 /**
  * The subscription for a filter state: the variant that holds exactly the
  * view, else the nearest broader one the page offers. `pageOnly` names the
  * filters the feed does not follow (empty: the feed is the view), `rolling`
- * says the view is cut to a time range the feed runs past. A broader feed
- * that holds the very dates of the view (time range lifted) — all three
- * kinds chosen one by one, a class whose missing kind has no date — is the
- * view too: nothing is named, it counts as exact. Without `events` every
- * variant counts as offered and nothing is compared.
+ * says the view is cut to a time range the feed runs past. With `events`
+ * a filter is named only when it takes a date out of the offered feed (the
+ * sets are compared, time range lifted, not the state's fields): a sport
+ * chosen for a club that has no other is not named, and a broader feed no
+ * filter takes a date from — all three kinds chosen one by one, a class
+ * whose missing kind has no date — is the view: it counts as exact. Without
+ * `events` every variant counts as offered and nothing is compared.
  */
 export function subscription(state, ctx, events = null) {
   const only = new Set();
@@ -365,11 +376,16 @@ export function subscription(state, ctx, events = null) {
   if (v.cut !== cut) for (const k of cut === 'spiele' ? ['Art'] : cut === 'heimspiele' ? ['Art', 'Spielort'] : ['Spielort']) only.add(k);
   if (v.age !== age) only.add('Alter');
   if (events && only.size) {
+    // What counts is the dates, not the state: a filter the feed does not follow is named only when it takes a
+    // date out of that feed. A club with one sport loses nothing to „Sportart“, so the hint does not blame it.
+    // Two empty sets prove nothing: an empty view under an empty feed stays a broader feed, named by the state.
     const feed = feedEvents(events, v);
-    const view = applyFilters(events, state, ctx, { skipTime: true });
-    const ids = new Set(feed.map((e) => e.id));
-    // Two empty sets prove nothing: an empty view under a broader feed stays a broader feed.
-    if (view.length && view.length === feed.length && view.every((e) => ids.has(e.id))) only.clear();
+    if (feed.length) {
+      const base = feedState(v);
+      for (const k of [...only]) {
+        if (applyFilters(feed, { ...base, ...PAGE_FILTER[k](state) }, ctx, { skipTime: true }).length === feed.length) only.delete(k);
+      }
+    }
   }
   const pageOnly = PAGE_ONLY.filter((k) => only.has(k));
   return { file: feedFile(v), title: feedTitle(v, ctx), exact: !pageOnly.length, pageOnly, rolling: state.ansicht === 'tabelle' && state.zeit !== 'alle' };

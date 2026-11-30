@@ -361,9 +361,11 @@ store index — run installs unsandboxed.
   set (a search, two sports or classes, trainings alone, away games alone, a
   club with a sport) gets the nearest broader feed, a hint naming the
   filters it does not follow (`pageOnly`) and the one-off download of
-  exactly the dates shown; when that broader feed holds exactly the dates of
-  the view (time range aside, and the view not empty) it is exact today and
-  the hint is dropped. The time range is never a feed's (it rolls on, the
+  exactly the dates shown. A filter is named only when it takes a date out
+  of that feed (each one laid alone over the feed's dates, time range
+  aside): the sport of a club that has no other is not named, and when no
+  filter takes one the feed is exact today and the hint is dropped. An
+  empty feed proves nothing and keeps the names the state gives. The time range is never a feed's (it rolls on, the
   hint says so). An event has the same UID and body in every variant.
   What the age classes changed for an existing subscriber of a plain feed:
   the dates, their UIDs and every other line are as before; a youth date
