@@ -54,7 +54,8 @@ store index — run installs unsandboxed.
   is read: `tagsOf` / `elementsOf` / `stripTags`, each one pass over the text.
   No pattern may span a page or a description (`<meta[^>]+…` is quadratic on
   unclosed tags); `detect.mjs`, `rss`, `jsonld` and `ical` read tags through
-  them.
+  them. `ical`'s test for „is this description HTML" (`hasMarkup`) looks the
+  last „>" up once instead of matching `<a\b[^>]*>` from every tag.
 - `pipeline/adapters/{ical,tec,gancio,jsonld,rss,dav,amphicms,clicktt}.mjs` + `index.mjs` —
   `fetchEvents(source, ctx) → { events, warnings, partial? }` with raw events
   (`startMs`/`endMs` UTC or `startDate`/`endDate` for all-day), plus

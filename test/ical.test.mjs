@@ -4,7 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { parseIcal, fetchEvents, descriptionText } from '../pipeline/adapters/ical.mjs';
+import { parseIcal, fetchEvents, descriptionText, hasMarkup } from '../pipeline/adapters/ical.mjs';
 import { windowMs } from '../pipeline/model.mjs';
 import { toBerlinIso } from '../pipeline/tz.mjs';
 
@@ -129,6 +129,21 @@ test('descriptions: real HTML is converted, plain text with angle brackets is ke
   assert.equal(linked('https://www.google.com/url?q=&amp;url=https://club.example/a'), 'https://club.example/a', 'an empty q is no target');
   const flood = ics.replace('<a href="https://club.example/anmeldung">Hier anmelden</a>', '<a '.repeat(100_000));
   assert.equal(parseIcal(flood, windowMs(WINDOW)).events[0].url, null, 'unclosed tags by the thousand are read once');
+});
+
+test('markup detection: the same answers as the pattern it replaced, in one pass', () => {
+  // The pattern before: correct, but it walks to the end of the text from every unclosed tag.
+  const before = /<\/?(?:a|p|br|div|span|b|i|u|em|strong|ul|ol|li|h[1-6])\b[^>]*>|&(?:[a-z]+|#\d+|#x[0-9a-f]+);/i;
+  const samples = ['', 'Training', 'Max <max@verein.de>', 'Treffpunkt <Halle 3>', '<b>fett</b>', '<B>fett</B>', '</p>', '<br>', '<br/>', '<a href="x">y</a>',
+    '<a href="x"', '<a <b', '<a <x>', 'a > b <a', '> <a', '<abc>', '<b-x>', '<h1>', '<h7>', '<h>', '< a>', '<a\nhref="x">', 'Danke &amp; bis dann', '&#8211;', '&#x2013;',
+    '&amp', '& ;', '&#;', '&#xzz;', 'A&B;', '3 < 4 > 2', '<li>', '<ul><li>a</li></ul>', '<span', '<span>', '<em>', '<i>', '<u>', '<strong>', '<ol>', '<div class="a">', '<img src="x">', '<table>'];
+  for (const text of samples) assert.equal(hasMarkup(text), before.test(text), JSON.stringify(text));
+  const started = performance.now();
+  for (const text of ['<a '.repeat(100_000), '<a '.repeat(100_000) + '<x>', '&amp '.repeat(100_000), '<'.repeat(300_000), '<b'.repeat(150_000)]) hasMarkup(text);
+  assert.equal(hasMarkup('<a '.repeat(100_000) + '<x>'), true, 'a ">" after the tag closes it, as before');
+  assert.equal(hasMarkup('> ' + '<a '.repeat(100_000)), false, 'a ">" before it does not');
+  const ms = performance.now() - started;
+  assert.ok(ms < 1000, `unclosed tags by the hundred thousand are looked at once (${Math.round(ms)} ms)`);
 });
 
 // --- Zones the feed names but does not (fully) define --------------------------
