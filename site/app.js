@@ -2,15 +2,15 @@
 // in the address hash by state.js; the visitor's filter choices also in store.js),
 // renders the views. DOM via createElement / textContent only.
 import { loadData } from './data.js';
-import { parseHash, formatHash, writeAddress, applyFilters, chipCounts, kindCounts, defaultState, fold, subscription, clipQuery, isAnchor } from './state.js';
+import { parseHash, formatHash, writeAddress, applyFilters, chipCounts, kindCounts, ageCounts, defaultState, fold, subscription, alsoInBonn, clipQuery, isAnchor } from './state.js';
 import { loadChoices, remember } from './store.js';
-import { berlinToday, formatCheckedAt, monthOf, addDays, formatMonth } from './dates.js';
+import { berlinToday, formatCheckedAt, monthOf, addDays, formatMonth, formatShortDate } from './dates.js';
 import { renderTable, extendTable, setDetail, focusRow, el, PAGE } from './table.js';
 import { renderCalendar, eventsInMonth } from './calendar.js';
 import { renderClubs } from './clubs.js';
 import { renderMapView } from './map.js';
 import { serializeFeed } from './ics.js';
-import { KINDS } from './kinds.js';
+import { KINDS, AGES } from './kinds.js';
 
 const STALE_HOURS = 48;
 const $ = (id) => document.getElementById(id);
@@ -31,7 +31,7 @@ function known() {
 function update(patch, { push = false } = {}) {
   const next = { ...state, ...patch };
   next.q = clipQuery(next.q); // the hash keeps no more, so neither may the view
-  if (patch.sport || patch.art || patch.ort || patch.verein !== undefined || patch.q !== undefined || patch.zeit) ui.limit = PAGE;
+  if (patch.sport || patch.art || patch.ort || patch.alter || patch.verein !== undefined || patch.q !== undefined || patch.zeit) ui.limit = PAGE;
   if (patch.monat !== undefined && patch.monat !== state.monat) ui.day = null;
   state = next;
   writeAddress(state, { push });
@@ -124,6 +124,37 @@ function renderKindChips(counts) {
   $('kind-clear').hidden = state.art.length === 0;
 }
 
+/** Whose dates: the three segments, and — while „Jugend“ is chosen — a chip per youth class the data holds. */
+function renderAlter() {
+  for (const b of $('f-alter').querySelectorAll('[data-alter]')) b.setAttribute('aria-pressed', String(b.dataset.alter === state.alter));
+  const on = state.alter === 'jugend' && state.ansicht !== 'vereine';
+  $('age-chips').hidden = !on;
+  $('age-clear').hidden = !on || state.klasse.length === 0;
+}
+
+function renderAgeChips(counts) {
+  const box = $('age-chips');
+  if (state.alter !== 'jugend') { box.replaceChildren(); return; }
+  const chips = AGES.filter((a) => ctx.ages.has(a.id) || state.klasse.includes(a.id)).map((a) => {
+    const pressed = state.klasse.includes(a.id);
+    const n = counts.get(a.id) ?? 0;
+    const named = a.id !== 'nachwuchs';
+    const b = el('button', 'chip chip-kind chip-age');
+    b.type = 'button';
+    b.dataset.age = a.id;
+    b.setAttribute('aria-pressed', String(pressed));
+    if (!n && !pressed) b.classList.add('is-empty');
+    b.append(el('span', 'chip-label', named ? a.label : 'Ohne Klasse'));
+    if (named) b.append(el('span', 'chip-sub', a.short));
+    b.append(el('span', 'count', String(n)));
+    b.setAttribute('aria-label', `${named ? `${a.label} (${a.short})` : a.label}, ${n} ${n === 1 ? 'Termin' : 'Termine'}`);
+    return b;
+  });
+  const focused = box.contains(document.activeElement) ? document.activeElement.dataset.age : null;
+  box.replaceChildren(...chips);
+  if (focused) box.querySelector(`[data-age="${focused}"]`)?.focus();
+}
+
 function clubLabel(c) {
   return c.name;
 }
@@ -153,13 +184,14 @@ function isFiltered() {
   const zeit = (state.ansicht === 'tabelle' || state.ansicht === 'karte') && state.zeit !== d.zeit;
   const art = state.ansicht !== 'vereine' && state.art.join() !== d.art.join();
   const ort = state.ansicht !== 'vereine' && showsGames() && state.ort !== d.ort;
-  return state.sport.length > 0 || state.verein !== d.verein || state.q !== d.q || zeit || art || ort;
+  const alter = state.ansicht !== 'vereine' && state.alter !== d.alter;
+  return alter || state.sport.length > 0 || state.verein !== d.verein || state.q !== d.q || zeit || art || ort;
 }
 
 // --- views ---------------------------------------------------------------------
 
-/** No filter but the club: every kind, both sides, no sport, search or range. */
-const UNFILTERED = { sport: [], art: [], ort: 'alle', q: '', zeit: 'alle' };
+/** No filter but the club: every kind, both sides, every age, no sport, search or range. */
+const UNFILTERED = { sport: [], art: [], ort: 'alle', alter: 'alle', klasse: [], q: '', zeit: 'alle' };
 
 /** Every date of a club (or, without one, of all clubs), whatever the filters said; from the directory or the map in the table. */
 function showUnfiltered(verein = state.verein) {
@@ -232,6 +264,7 @@ function renderTabs() {
   $('zeit-field').hidden = state.ansicht !== 'tabelle' && state.ansicht !== 'karte';
   // Clubs have no kind.
   $('kind-field').hidden = state.ansicht === 'vereine';
+  $('alter-field').hidden = state.ansicht === 'vereine';
   $('ort-field').hidden = !showsGames();
 }
 
@@ -246,11 +279,13 @@ function render() {
   renderClubField();
   renderZeit();
   renderOrt();
+  renderAlter();
   $('reset').hidden = !isFiltered();
   if (state.ansicht === 'kalender') renderCalendarView();
   else if (state.ansicht === 'vereine') renderClubsView();
   else if (state.ansicht === 'karte') renderMap();
   else renderTableView();
+  renderAlso();
   renderActions();
 }
 
@@ -270,16 +305,19 @@ function renderActions() {
   const n = listed.length;
   $('download').disabled = n === 0;
   $('download').setAttribute('aria-label', `${n} angezeigte ${n === 1 ? 'Termin' : 'Termine'} als .ics herunterladen`);
-  const sub = subscription(state, ctx);
+  const sub = subscription(state, ctx, data.events);
   const details = $('subscribe');
   details.hidden = !sub;
   if (!sub) { details.open = false; return; }
   $('sub-title').textContent = sub.title;
   $('sub-webcal').href = feedUrl(sub.file, 'webcal');
   $('sub-url').value = feedUrl(sub.file);
+  // Never a link that silently delivers something else than the view: a feed that is broader says in what,
+  // and names the download as the way to exactly the dates shown.
+  const only = sub.pageOnly;
   $('sub-hint').textContent = sub.exact
-    ? 'Das Abo enthält genau diese Auswahl, auch künftige Termine.'
-    : `Das Abo enthält ${sub.title[0].toLowerCase()}${sub.title.slice(1)} – ${sub.file.startsWith('verein-') && state.sport.length ? 'Sportart, ' : ''}Art, Spielort, Suche und Zeitraum gelten nur hier auf der Seite.`;
+    ? (sub.rolling ? 'Das Abo enthält genau diese Auswahl – fortlaufend, nicht nur den gewählten Zeitraum.' : 'Das Abo enthält genau diese Auswahl, auch künftige Termine.')
+    : `Für genau diese Auswahl gibt es kein Abo. Dieses enthält mehr: ${only.length > 1 ? `${only.slice(0, -1).join(', ')} und ${only.at(-1)} gelten` : `${only[0]} gilt`} nur hier auf der Seite. Genau die angezeigten Termine gibt es einmalig als Datei („.ics“).`;
 }
 
 // The side filter in a file name: "Heimspiele" for games only, "ohne Auswärtsspiele" when the file holds more.
@@ -287,6 +325,12 @@ function sideLabel() {
   const onlyGames = state.art.length === 1 && state.art[0] === 'spiel';
   if (state.ort === 'heim') return onlyGames ? 'Heimspiele' : 'ohne Auswärtsspiele';
   return onlyGames ? 'Auswärtsspiele' : 'ohne Heimspiele';
+}
+
+// The age filter in a file name: „Jugend“ or its classes. The default (no youth) goes unnamed, as a default week does.
+function ageLabel() {
+  if (state.alter !== 'jugend') return null;
+  return state.klasse.length ? state.klasse.map((id) => AGES.find((a) => a.id === id)?.label).join(', ') : 'Jugend';
 }
 
 function slug(text) {
@@ -301,6 +345,7 @@ function download() {
     ...state.sport.map((s) => ctx.sportsById.get(s)?.label),
     ...state.art.map((k) => KINDS.find((x) => x.id === k)?.label),
     showsGames() && state.ort !== 'alle' ? sideLabel() : null,
+    ageLabel(),
     state.ansicht === 'kalender' ? formatMonth(shownMonth()) : null,
   ].filter(Boolean);
   const name = `Sport in Bonn${parts.length ? ` – ${parts.join(', ')}` : ''}`;
@@ -332,9 +377,9 @@ function saveFeed(events, name, file) {
 
 function renderClubsView() {
   const upcoming = new Map();
-  for (const e of applyFilters(data.events, { ...defaultState(), art: [], ort: 'alle', zeit: 'alle' }, ctx)) if (e.club) upcoming.set(e.club, (upcoming.get(e.club) ?? 0) + 1);
-  // Counts of upcoming dates, like the cards ("kommende Termine"); the hidden range, kind and home/away do not apply.
-  renderChips(chipCounts(data.events, { ...state, zeit: 'alle', art: [], ort: 'alle' }, ctx));
+  for (const e of applyFilters(data.events, { ...defaultState(), art: [], ort: 'alle', alter: 'alle', zeit: 'alle' }, ctx)) if (e.club) upcoming.set(e.club, (upcoming.get(e.club) ?? 0) + 1);
+  // Counts of upcoming dates, like the cards ("kommende Termine"); the hidden range, kind, home/away and age do not apply.
+  renderChips(chipCounts(data.events, { ...state, zeit: 'alle', art: [], ort: 'alle', alter: 'alle', klasse: [] }, ctx));
   const shown = renderClubs($('clubs'), {
     clubs: data.clubs,
     platforms: data.platforms,
@@ -349,10 +394,45 @@ function renderClubsView() {
   renderResult(shown, '', ['Verein', 'Vereine']);
 }
 
+/**
+ * „Auch in Bonn“ above the list: the next date of each sport the list does not hold, the rarest first.
+ * It is written in the pass that writes the list (render), never after it, so no painted row is pushed down;
+ * an entry opens the sport's dates of every kind.
+ */
+function renderAlso() {
+  const box = $('also');
+  const found = state.ansicht === 'tabelle' ? alsoInBonn(data.events, state, ctx, listed) : [];
+  box.hidden = found.length === 0;
+  if (box.hidden) { $('also-list').replaceChildren(); return; }
+  const refYear = Number(ctx.today.slice(0, 4));
+  $('also-list').replaceChildren(...found.map(({ sport, sports, event }) => {
+    const s = ctx.sportsById.get(sport);
+    // One date of two sports that have no other stands once, under both labels, and opens both.
+    const patch = { sport: sports, art: [], ort: 'alle', zeit: 'alle' };
+    const li = el('li', 'also-entry');
+    const a = el('a', 'also-item');
+    a.href = formatHash({ ...state, ...patch }) || '#';
+    a.dataset.sport = sport;
+    a.style.setProperty('--sport', s.colour ?? '#787878');
+    const club = event.club ? ctx.clubsById.get(event.club)?.name : null;
+    a.append(el('span', 'also-sport', sports.map((id) => ctx.sportsById.get(id).label).join(' · ')), el('span', 'also-name', event.title), el('span', 'also-meta', [formatShortDate(event.start.slice(0, 10), refYear), club].filter(Boolean).join(' · ')));
+    a.addEventListener('click', (ev) => {
+      if (ev.button || ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey) return;
+      ev.preventDefault();
+      update(patch);
+      // The strip goes with the click (a sport is chosen now): the count that heads the sport's dates takes the focus.
+      $('result').focus();
+    });
+    li.append(a);
+    return li;
+  }));
+}
+
 function renderTableView() {
   listed = applyFilters(data.events, state, ctx);
   renderChips(chipCounts(data.events, state, ctx));
   renderKindChips(kindCounts(data.events, state, ctx));
+  renderAgeChips(ageCounts(data.events, state, ctx));
   renderResult(listed.length);
   renderTable($('table'), listed, {
     ctx,
@@ -387,6 +467,7 @@ function renderMap() {
   const visible = applyFilters(data.events, state, ctx);
   renderChips(chipCounts(data.events, state, ctx));
   renderKindChips(kindCounts(data.events, state, ctx));
+  renderAgeChips(ageCounts(data.events, state, ctx));
   const located = renderMapView($('map'), {
     events: visible,
     clubs: data.clubs,
@@ -408,6 +489,7 @@ function renderCalendarView() {
   listed = eventsInMonth(filtered, ym);
   renderChips(chipCounts(inMonth, state, ctx, { skipTime: true }));
   renderKindChips(kindCounts(inMonth, state, ctx, { skipTime: true }));
+  renderAgeChips(ageCounts(inMonth, state, ctx, { skipTime: true }));
   renderResult(listed.length, ` im ${formatMonth(ym).split(' ')[0]}`);
   const focus = ui.focusDay;
   ui.focusDay = null;
@@ -444,7 +526,7 @@ function showPlace(id) {
 
 function resetFilters() {
   const d = defaultState();
-  choose({ sport: d.sport, art: d.art, ort: d.ort, verein: d.verein, q: d.q, zeit: d.zeit });
+  choose({ sport: d.sport, art: d.art, ort: d.ort, alter: d.alter, klasse: d.klasse, verein: d.verein, q: d.q, zeit: d.zeit });
   $('f-q').value = '';
   // The button hides itself (or its empty view is rebuilt): the count takes the focus.
   $('result').focus();
@@ -497,6 +579,20 @@ function bind() {
     const b = e.target.closest('[data-ort]');
     if (b) choose({ ort: b.dataset.ort });
   });
+  // A segment names the whole group; the classes below narrow „Jugend“ and go with it.
+  $('f-alter').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-alter]');
+    if (b) choose({ alter: b.dataset.alter, klasse: [] });
+  });
+  $('age-chips').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-age]');
+    if (!b) return;
+    const id = b.dataset.age;
+    const picked = state.klasse.includes(id) ? state.klasse.filter((a) => a !== id) : [...state.klasse, id];
+    choose({ alter: 'jugend', klasse: AGES.map((a) => a.id).filter((a) => picked.includes(a)) });
+  });
+  // The link hides itself once no class is picked: its chips take the focus.
+  $('age-clear').addEventListener('click', () => { choose({ alter: 'jugend', klasse: [] }); $('age-chips').querySelector('button')?.focus(); });
   $('reset').addEventListener('click', resetFilters);
   $('download').addEventListener('click', download);
   $('sub-url').addEventListener('focus', (e) => e.target.select());
@@ -586,6 +682,8 @@ async function main() {
     clubsById: new Map(data.clubs.map((c) => [c.id, c])),
     sportsById: new Map(data.sports.map((s) => [s.id, s])),
     platformsById: new Map(data.platforms.map((p) => [p.id, p])),
+    // The youth classes the data holds at all: only these get a chip.
+    ages: new Set(data.events.flatMap((e) => e.age ?? [])),
   };
   const list = $('club-list');
   list.replaceChildren(...data.clubs.filter((c) => c.active !== false).sort((a, b) => a.name.localeCompare(b.name, 'de')).map((c) => {

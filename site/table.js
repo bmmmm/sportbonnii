@@ -6,7 +6,7 @@
 // row (a title with its own link gets a „Details“ button next to it); a place
 // that is one of the club's venues opens the map there.
 import { eventDays, formatShortDate, formatLongDate, formatTime, formatSpan, addDays } from './dates.js';
-import { KINDS } from './kinds.js';
+import { KINDS, AGES } from './kinds.js';
 import { eventVenue } from './venue.js';
 
 export const PAGE = 200;
@@ -38,6 +38,16 @@ function hostOf(url) {
 const collator = new Intl.Collator('de', { sensitivity: 'base', numeric: true });
 // A badge for matches and trainings; an event is the plain case and carries none.
 const KIND_BADGE = new Map(KINDS.filter((k) => k.id !== 'veranstaltung').map((k) => [k.id, k.short]));
+const AGE_LABELS = new Map(AGES.map((a) => [a.id, a]));
+/** The badge of a youth date: its one class by name („B-Jugend“), else „Jugend“ — several classes, or none readable. */
+export function ageBadge(e) {
+  if (!e.age) return null;
+  const only = e.age.length === 1 && e.age[0] !== 'nachwuchs' ? AGE_LABELS.get(e.age[0]) : null;
+  const b = el('span', 'badge badge-age', only ? only.label : 'Jugend');
+  const named = e.age.map((a) => AGE_LABELS.get(a)).filter((a) => a && a.id !== 'nachwuchs');
+  if (named.length) b.title = named.map((a) => `${a.label} (${a.short})`).join(', ');
+  return b;
+}
 
 /** Comparator for a column; ties fall back to the date order of events.json. */
 export function sorter(key, ctx) {
@@ -95,6 +105,8 @@ function titleNode(e, detail = null) {
     wrap.append(span);
   }
   if (KIND_BADGE.has(e.kind)) wrap.append(el('span', `badge badge-kind badge-${e.kind}`, KIND_BADGE.get(e.kind)));
+  const age = ageBadge(e);
+  if (age) wrap.append(age);
   if (e.status === 'cancelled') wrap.append(el('span', 'badge badge-cancelled', 'Abgesagt'));
   if (detail && e.url) {
     const b = detailButton(e, detail.open, 'link-button detail-toggle', 'Details');

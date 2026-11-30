@@ -19,7 +19,7 @@
 //     committed snapshot test/fixtures/site-data/), and the feeds exist
 //
 // Usage: node scripts/web-smoke.mjs   (exit 1 on any failure)
-import { readFileSync, existsSync, readdirSync, statSync } from 'node:fs';
+import { readFileSync, existsSync, readdirSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -232,15 +232,34 @@ for (const [page, entry] of Object.entries(PAGES)) {
   if (errs.length) fail(`${relative(root, dir)}: ${errs.slice(0, 8).join('; ')}${errs.length > 8 ? ` (+${errs.length - 8})` : ''}`);
   else ok(`${relative(root, dir)}/*.json honour the data contract (${JSON.parse(texts['events.json']).events.length} events)`);
   if (live) {
-    const sports = JSON.parse(texts['sports.json']).sports.map((s) => `sport-${s.id}.ics`);
-    const clubs = JSON.parse(texts['clubs.json']).clubs.map((c) => `verein-${c.id}.ics`);
-    const want = ['alle.ics', ...sports, ...clubs];
+    // The feeds are the whole set — a variant without a date as an empty calendar, so no subscribed address is
+    // ever missing —, each with the events the page would show for it, under the UIDs of the event ids; the
+    // page offers a variant only while it holds a date.
+    const { feedVariants, feedOffered, feedEvents, feedFile } = await import('../site/state.js');
+    const events = JSON.parse(texts['events.json']).events;
+    const sportIds = JSON.parse(texts['sports.json']).sports.map((s) => s.id);
+    const clubIds = JSON.parse(texts['clubs.json']).clubs.map((c) => c.id);
+    const published = feedVariants(sportIds, clubIds);
+    const offered = published.filter((v) => feedOffered(events, v));
+    const want = published.map(feedFile);
+    const plain = ['alle.ics', ...sportIds.map((id) => `sport-${id}.ics`), ...clubIds.map((id) => `verein-${id}.ics`)];
     const icsDir = join(dir, 'ics');
     const have = existsSync(icsDir) ? readdirSync(icsDir) : [];
-    const missing = want.filter((f) => !have.includes(f));
-    const empty = want.filter((f) => have.includes(f) && !statSync(join(icsDir, f)).size);
-    if (missing.length || empty.length) fail(`site/data/ics: missing ${missing.join(', ') || '–'}, empty ${empty.join(', ') || '–'}`);
-    else ok(`site/data/ics holds all ${want.length} feeds`);
+    const missing = [...plain.filter((f) => !want.includes(f)), ...want.filter((f) => !have.includes(f))];
+    const extra = have.filter((f) => !want.includes(f));
+    const wrong = [];
+    let bytes = 0;
+    for (const v of published) {
+      const file = feedFile(v);
+      if (!have.includes(file)) continue;
+      const text = readFileSync(join(icsDir, file), 'utf8');
+      bytes += Buffer.byteLength(text);
+      const uids = (text.match(/^UID:[0-9a-f]{16}@sportbonnii\r$/gm) ?? []).map((l) => l.slice(4, 20)).sort();
+      if (uids.join() !== feedEvents(events, v).map((e) => e.id).sort().join() || !text.startsWith('BEGIN:VCALENDAR\r\n') || !text.endsWith('END:VCALENDAR\r\n')) wrong.push(file);
+      if (!uids.length && offered.includes(v) && !plain.includes(file)) wrong.push(`${file} (offered empty)`);
+    }
+    if (missing.length || extra.length || wrong.length) fail(`site/data/ics: missing ${missing.slice(0, 5).join(', ') || '–'}, not in the set ${extra.slice(0, 5).join(', ') || '–'}, other dates than the page shows ${wrong.slice(0, 5).join(', ') || '–'}`);
+    else ok(`site/data/ics holds all ${want.length} feeds (${plain.length} plain, ${offered.length} offered on the page, ${(bytes / 1e6).toFixed(1)} MB), each with its view's dates`);
   }
 }
 

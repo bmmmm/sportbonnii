@@ -76,6 +76,26 @@ function resultTable(html) {
   return end === -1 ? null : html.slice(at, end);
 }
 
+/** The longest page title an error message quotes. */
+export const MAX_TITLE = 80;
+
+// What changes with every request in a title: a request or ray id, a timestamp, a session token. Each is a run of
+// one character class, so the title is read once per pattern.
+const VOLATILE = [/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/gi, /[0-9a-f]{16,}/gi, /\d{6,}/g];
+
+/**
+ * What a page that is not the portal's says about itself, for the error: its title — one line, at most MAX_TITLE
+ * characters. (A verification page, a maintenance notice and an empty answer read alike otherwise.) The message
+ * goes into status.json, which moves only when the source does: nothing in it may differ between two answers of
+ * one outage — so no length of the page, and in the title "…" for a UUID, a hex token of 16+ characters and a run
+ * of 6+ digits.
+ */
+function pageNote(html) {
+  let title = singleLineText(elementsOf(html, 'title')[0]?.body ?? '');
+  for (const token of VOLATILE) title = title.replace(token, '…');
+  return title ? `title "${[...title].slice(0, MAX_TITLE).join('')}"` : 'no title';
+}
+
 /**
  * Parse a clubMeetings page: raw events without places, each with `home` (the home club's id on the portal, or
  * null) and `venue` (the number of that club's venue, or null) for fetchEvents to resolve.
@@ -84,7 +104,7 @@ export function parseMeetings(html, pageUrl = null) {
   const warnings = createWarningSink();
   const table = resultTable(html);
   if (table === null) {
-    if (!html.includes('name="searchTimeRangeFrom"')) throw new Error('invalid click-TT page: neither a table of matches nor the search form');
+    if (!html.includes('name="searchTimeRangeFrom"')) throw new Error(`invalid click-TT page: neither a table of matches nor the search form (${pageNote(html)})`);
     return { events: [], warnings: warnings.list() };
   }
   const events = [];

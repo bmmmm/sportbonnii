@@ -21,7 +21,8 @@
 // month list, the arrow keys); 390 px shows
 // cards, the agenda and the subscribe panel within the screen; 820 px shows
 // cards, 1000 and 1100 px the table with at least 200 px for its titles, none
-// of them wider than the page; an <img onerror> title stays text; the .ics download
+// of them wider than the page; „Auch in Bonn“ stands above the list from the
+// first paint on, at 320 px too; an <img onerror> title stays text; the .ics download
 // carries exactly the shown dates; the stale banner appears after 48 h; the
 // club directory, the footer's „Quellen“ lands on its sources; the tabs open
 // on Enter, so the arrow keys pass the Karte without a tile; the map: no tile
@@ -49,7 +50,7 @@ import { homedir, tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { openTarget } from './cdp.mjs';
-import { applyFilters, defaultState } from '../../site/state.js';
+import { applyFilters, defaultState, alsoInBonn, subscription, parseHash } from '../../site/state.js';
 import { mapPlaces, eventVenue, TILE_URL } from '../../site/map.js';
 import { PAGE } from '../../site/table.js';
 import { KIND_IDS } from '../../site/kinds.js';
@@ -138,6 +139,7 @@ const events = (await json('events.json')).events;
 const clubs = (await json('clubs.json')).clubs;
 const sports = (await json('sports.json')).sports;
 const ctx = { today: TODAY, clubsById: new Map(clubs.map((c) => [c.id, c])), sportsById: new Map(sports.map((s) => [s.id, s])) };
+const hashState = (hash) => parseHash(hash, { sportIds: new Set(sports.map((x) => x.id)), clubIds: new Set(clubs.map((x) => x.id)) });
 const expectRows = (patch) => applyFilters(events, { ...defaultState(), ...patch }, ctx).length;
 
 try {
@@ -399,19 +401,64 @@ try {
   check((await ortInfo()).hash === '', '"Filter zurücksetzen" returns to the default (games, home)', `reset: ${(await ortInfo()).hash}`);
   await open('#art=training');
   check((await ortInfo()).hidden, 'the home/away switch hides while games are not among the kinds', 'ort field shown for trainings only');
+  // --- 2b'. age classes: the page opens without the youth teams; "Jugend" shows them as a group, a chip one class
+  await open();
+  const ageInfo = async () => evaluate(`({ hidden: document.getElementById('alter-field').hidden, pressed: document.querySelector('#f-alter [aria-pressed=true]')?.dataset.alter, hash: location.hash,
+    chipsShown: !document.getElementById('age-chips').hidden, chips: [...document.querySelectorAll('#age-chips .chip')].map((c) => c.dataset.age), on: [...document.querySelectorAll('#age-chips .chip[aria-pressed=true]')].map((c) => c.dataset.age),
+    clear: !document.getElementById('age-clear').hidden, rows: document.querySelectorAll('#table tbody tr:not(.detail-row)').length, badges: document.querySelectorAll('#table tbody tr .badge-age').length,
+    focus: document.activeElement?.dataset?.age ?? document.activeElement?.dataset?.alter ?? document.activeElement?.id ?? null })`);
+  const adults = await ageInfo();
+  check(!adults.hidden && adults.pressed === 'erwachsene' && adults.hash === '' && !adults.chipsShown && adults.badges === 0 && adults.rows === expectRows({}) && expectRows({ alter: 'alle' }) > adults.rows,
+    `default view: "Ohne Jugend" pressed, none of the ${expectRows({ alter: 'alle' }) - adults.rows} youth games of the week, no class chips`, `age default: ${JSON.stringify(adults)}`);
+  await clickAt(`document.querySelector('#f-alter [data-alter="jugend"]')`);
+  const youth = await ageInfo();
+  check(youth.pressed === 'jugend' && youth.hash === '#alter=jugend' && youth.chipsShown && youth.chips.length >= 3 && youth.on.length === 0 && youth.rows === expectRows({ alter: 'jugend' }) && youth.rows > 0 && youth.badges === youth.rows && youth.focus === 'jugend',
+    `"Jugend" shows the ${youth.rows} youth games as one group (#alter=jugend), each with its class, and offers ${youth.chips.length} classes`, `age group: ${JSON.stringify(youth)}`);
+  await clickAt(`document.querySelector('#age-chips [data-age="u17"]')`);
+  const single = await ageInfo();
+  check(single.hash === '#alter=u17' && single.on.join() === 'u17' && single.clear && single.rows === expectRows({ alter: 'jugend', klasse: ['u17'] }) && single.rows > 0 && single.focus === 'u17',
+    `one class alone: the B-Jugend chip shows its ${single.rows} games (#alter=u17), focus stays on the chip`, `age class: ${JSON.stringify(single)}`);
+  await clickAt(`document.getElementById('age-clear')`);
+  const group = await ageInfo();
+  check(group.hash === '#alter=jugend' && group.on.length === 0 && !group.clear && group.rows === youth.rows && group.focus !== null && await evaluate(`document.activeElement !== document.body`),
+    '"Alle Jugendklassen" returns to the whole group and keeps the focus', `age clear: ${JSON.stringify(group)}`);
+  await open('#art=alle&ort=alle&alter=u15,u13&zeit=alle');
+  const linked = await ageInfo();
+  check(linked.pressed === 'jugend' && linked.on.join() === 'u15,u13' && linked.rows === expectRows({ art: [], ort: 'alle', alter: 'jugend', klasse: ['u15', 'u13'], zeit: 'alle' }) && linked.rows > 0,
+    `a link names classes (#alter=u15,u13): ${linked.rows} dates`, `age link: ${JSON.stringify(linked)}`);
+  await open('#alter=u7');
+  const noneLeft = await evaluate(`({ rows: document.querySelectorAll('#table tbody tr').length, hidden: document.querySelector('.empty .empty-hidden')?.textContent ?? null, offer: !!document.querySelector('.empty [data-unfiltered]'), chip: document.querySelector('#age-chips [data-age="u7"]')?.getAttribute('aria-pressed') ?? null })`);
+  check(noneLeft.rows === 0 && /ausgeblendet/.test(noneLeft.hidden ?? '') && noneLeft.offer && noneLeft.chip === 'true',
+    'a class without dates says how many dates the filters hide and offers them; its chip stays to be released', `empty class: ${JSON.stringify(noneLeft)}`);
+  await open('#ansicht=vereine');
+  const ageInDirectory = await evaluate(`({ hidden: document.getElementById('alter-field').hidden, boxes: document.getElementById('f-alter').getClientRects().length, label: document.getElementById('alter-label').getClientRects().length })`);
+  check(ageInDirectory.hidden === true && ageInDirectory.boxes === 0 && ageInDirectory.label === 0,
+    'the club directory shows no age switch: the field is hidden like the kind field', `age switch in the directory: ${JSON.stringify(ageInDirectory)}`);
+  await open('#ansicht=tabelle');
+  const ageInTable = await evaluate(`({ hidden: document.getElementById('alter-field').hidden, boxes: document.getElementById('f-alter').getClientRects().length })`);
+  check(ageInTable.hidden === false && ageInTable.boxes > 0, 'the age switch is back in the table', `age switch in the table: ${JSON.stringify(ageInTable)}`);
+  for (const width of [320, 390]) {
+    await t.send('Emulation.setDeviceMetricsOverride', { width, height: 844, deviceScaleFactor: 2, mobile: true });
+    await open('#art=alle&ort=alle&alter=jugend&zeit=alle');
+    const narrow = await evaluate(`(() => { const w = document.documentElement.clientWidth; const out = [...document.querySelectorAll('#f-alter, #f-alter *, #age-chips, #age-clear, .card .badge-age')].filter((n) => { const r = n.getBoundingClientRect(); return r.width > 0 && (r.left < -1 || r.right > w + 1); }).map((n) => n.tagName + '.' + n.className + '#' + n.id + ':' + Math.round(n.getBoundingClientRect().left) + '-' + Math.round(n.getBoundingClientRect().right)).join(' ');
+      const clipped = [...document.querySelectorAll('.card')].filter((c) => c.scrollWidth > c.clientWidth + 1).length;
+      return { out, clipped, overflow: document.documentElement.scrollWidth > innerWidth + 1, chips: document.querySelectorAll('#age-chips .chip').length, cards: document.querySelectorAll('.cards .card').length }; })()`);
+    check(narrow.out === '' && narrow.clipped === 0 && !narrow.overflow && narrow.chips > 0 && narrow.cards > 0, `${width} px: the age switch stays within the screen, its ${narrow.chips} class chips in their own strip like the sports, no card is clipped`, `${width} px age controls: ${JSON.stringify(narrow)}`);
+  }
+  await t.send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false });
   // --- 2c. a club's whole calendar is never out of reach
   // The Gamecocks publish one training: the default view (home games) shows nothing, and says how to see it.
   // The default range (this week) is lifted by the all-dates button as well; no button of its own.
   await open('#verein=bonn-gamecocks');
-  const gcAll = expectRows({ verein: 'bonn-gamecocks', art: [], ort: 'alle', zeit: 'alle' });
+  const gcAll = expectRows({ verein: 'bonn-gamecocks', art: [], ort: 'alle', alter: 'alle', zeit: 'alle' });
   const gcEmpty = await evaluate(`({ rows: document.querySelectorAll('#table tbody tr').length, hidden: document.querySelector('#table .empty-hidden')?.textContent, button: document.querySelector('#table [data-unfiltered]')?.textContent, actions: [...document.querySelectorAll('#table .empty-actions button')].map((b) => b.textContent) })`);
   check(gcAll === 1 && gcEmpty.rows === 0 && gcEmpty.hidden === '1 Termin ist durch Filter ausgeblendet.' && gcEmpty.button === '1 Termin von Bonn Gamecocks zeigen'
     && gcEmpty.actions.join('|') === '1 Termin von Bonn Gamecocks zeigen|Filter zurücksetzen',
     'a club view the filters empty says how many dates they hide and offers them (two buttons: all dates, reset)', `empty club view: ${JSON.stringify({ gcEmpty, gcAll })}`);
   await evaluate(`document.querySelector('#table [data-unfiltered]').click(), true`);
   await settle();
-  check(await evaluate('location.hash') === '#art=alle&ort=alle&verein=bonn-gamecocks&zeit=alle' && await rows() === gcAll && await evaluate(`document.activeElement?.id`) === 'result',
-    'its button shows the club\'s whole calendar (#art=alle&ort=alle&zeit=alle), focus on the count', `unfiltered: ${await evaluate('location.hash')} / ${await rows()} / ${await evaluate('document.activeElement?.id')}`);
+  check(await evaluate('location.hash') === '#art=alle&ort=alle&alter=alle&verein=bonn-gamecocks&zeit=alle' && await rows() === gcAll && await evaluate(`document.activeElement?.id`) === 'result',
+    'its button shows the club\'s whole calendar (#art=alle&ort=alle&alter=alle&zeit=alle), focus on the count', `unfiltered: ${await evaluate('location.hash')} / ${await rows()} / ${await evaluate('document.activeElement?.id')}`);
   // The calendar likewise, for its month: October holds the training, November nothing the filters could hide.
   const emptyMonth = () => evaluate(`({ title: document.querySelector('#calendar .empty-title')?.textContent ?? null, hidden: document.querySelector('#calendar .empty-hidden')?.textContent ?? null, actions: [...document.querySelectorAll('#calendar .empty-actions button')].map((b) => b.textContent), result: document.getElementById('result').textContent })`);
   await open('#ansicht=kalender&verein=bonn-gamecocks&monat=2026-11');
@@ -424,14 +471,14 @@ try {
   await evaluate(`(() => { const b = document.querySelector('#calendar [data-unfiltered]'); b?.focus(); b?.click(); return true; })()`);
   await settle();
   const gcShown = await evaluate(`({ hash: location.hash, cards: [...document.querySelectorAll('#calendar .agenda .card .title')].map((x) => x.textContent), result: document.getElementById('result').textContent, focus: document.activeElement?.id })`);
-  check(gcShown.hash === '#ansicht=kalender&art=alle&ort=alle&verein=bonn-gamecocks&zeit=alle' && gcShown.cards.length === 1 && gcShown.result === '1 Termin im Oktober' && gcShown.focus === 'result',
+  check(gcShown.hash === '#ansicht=kalender&art=alle&ort=alle&alter=alle&verein=bonn-gamecocks&zeit=alle' && gcShown.cards.length === 1 && gcShown.result === '1 Termin im Oktober' && gcShown.focus === 'result',
     'its button shows the club\'s dates in the calendar, focus on the count', `unfiltered month: ${JSON.stringify(gcShown)}`);
   // A club name in the table opens all of that club's dates, whatever the filters were.
   await open('#sport=rugby&q=heim');
   await evaluate(`document.querySelector('#table tbody [data-club="rc-bonn-rhein-sieg"]').click(), true`);
   await settle();
-  const rcAll = expectRows({ verein: 'rc-bonn-rhein-sieg', art: [], ort: 'alle', zeit: 'alle' });
-  check(await evaluate('location.hash') === '#art=alle&ort=alle&verein=rc-bonn-rhein-sieg&zeit=alle' && await rows() === rcAll && rcAll > expectRows({ verein: 'rc-bonn-rhein-sieg' }) && await evaluate(`document.getElementById('f-q').value`) === ''
+  const rcAll = expectRows({ verein: 'rc-bonn-rhein-sieg', art: [], ort: 'alle', alter: 'alle', zeit: 'alle' });
+  check(await evaluate('location.hash') === '#art=alle&ort=alle&alter=alle&verein=rc-bonn-rhein-sieg&zeit=alle' && await rows() === rcAll && rcAll > expectRows({ verein: 'rc-bonn-rhein-sieg' }) && await evaluate(`document.getElementById('f-q').value`) === ''
     && await evaluate(`document.activeElement?.id`) === 'result',
     `a club name in the table opens all ${rcAll} of its dates (sport, search and range cleared, focus on the count)`, `club button: ${await evaluate('location.hash')} / ${await rows()}`);
 
@@ -497,7 +544,7 @@ try {
   check(JSON.stringify(places2.map(([, id]) => id).sort()) === JSON.stringify(wantPlaces.map(([, id]) => id).sort()) && places2.some(([, id]) => id === null) && places2.some(([, id]) => id),
     'a place is a map button exactly where map.js finds a club venue', `places: ${JSON.stringify({ places2, wantPlaces })}`);
   // Every row carries its date: a day's further rows keep it for screen readers only. A time in words is marked for the stylesheet.
-  await open('#art=alle&ort=alle&zeit=alle');
+  await open('#art=alle&ort=alle&alter=alle&zeit=alle');
   const hooks = await evaluate(`(() => {
     const trs = [...document.querySelectorAll('#table tbody tr')];
     const dates = trs.map((tr) => tr.querySelector('.col-datum .date')?.textContent ?? '');
@@ -509,7 +556,7 @@ try {
       mismarked: [...document.querySelectorAll('#table .time')].filter((x) => x.classList.contains('time-word') === /^\\d/.test(x.textContent)).length,
       words: [...new Set([...document.querySelectorAll('#table tbody .time-word')].map((x) => x.textContent))].sort() };
   })()`);
-  check(hooks.label === 'Termine' && hooks.rows === expectRows({ art: [], ort: 'alle', zeit: 'alle' }) && hooks.dated === hooks.rows && hooks.repeats > 0 && hooks.rows - hooks.repeats === hooks.days && hooks.hidden && hooks.shown
+  check(hooks.label === 'Termine' && hooks.rows === expectRows({ art: [], ort: 'alle', alter: 'alle', zeit: 'alle' }) && hooks.dated === hooks.rows && hooks.repeats > 0 && hooks.rows - hooks.repeats === hooks.days && hooks.hidden && hooks.shown
     && hooks.mismarked === 0 && hooks.words.join('|') === 'Uhrzeit noch offen|ganztägig',
     `the table is named; all ${hooks.rows} rows carry their date, hidden from the eye on a day's ${hooks.repeats} further rows; times in words are marked`, `table hooks: ${JSON.stringify(hooks)}`);
   await open();
@@ -657,10 +704,10 @@ try {
     return { name, vevents: (text.match(/BEGIN:VEVENT/g) || []).length, crlf: text.includes('\\r\\n'), rows: document.querySelectorAll('#table tbody tr').length };
   })()`);
   const subHint = await evaluate(`document.getElementById('sub-hint').textContent`);
-  check(subHint === 'Das Abo enthält alle Rugby-Termine – Art, Spielort, Suche und Zeitraum gelten nur hier auf der Seite.', 'the subscription hint names what the feed holds', `sub hint: ${subHint}`);
+  check(subHint === 'Das Abo enthält genau diese Auswahl – fortlaufend, nicht nur den gewählten Zeitraum.', 'the subscription hint says the feed is the view, and that it runs past the week', `sub hint: ${subHint}`);
   check(dl.name === 'sportbonnii-rugby-ohne-auswartsspiele.ics' && dl.vevents === dl.rows && dl.rows === expectRows({ sport: ['rugby'], art: [] }) && dl.crlf, `.ics download: ${dl.vevents} VEVENTs = ${dl.rows} rows, ${dl.name}`, `download: ${JSON.stringify(dl)}`);
   const sub = await evaluate(`({ hidden: document.getElementById('subscribe').hidden, webcal: document.getElementById('sub-webcal').getAttribute('href'), url: document.getElementById('sub-url').value })`);
-  check(!sub.hidden && sub.webcal === `webcal://127.0.0.1:${httpPort}/data/ics/sport-rugby.ics` && sub.url === `${BASE}data/ics/sport-rugby.ics`, 'one sport offers its feed, derived from the page location', `subscribe: ${JSON.stringify(sub)}`);
+  check(!sub.hidden && sub.webcal === `webcal://127.0.0.1:${httpPort}/data/ics/sport-rugby_ohne-jugend_ohne-auswaerts.ics` && sub.url === `${BASE}data/ics/sport-rugby_ohne-jugend_ohne-auswaerts.ics`, 'one sport offers the feed of its view (no youth, no away games), derived from the page location', `subscribe: ${JSON.stringify(sub)}`);
   // The file name says which side it holds: games only, or everything but the other side's games.
   const dlName = async (hash) => {
     await open(hash);
@@ -669,14 +716,47 @@ try {
   const names = [await dlName('#sport=rugby'), await dlName('#ort=auswaerts'), await dlName('#art=alle&ort=auswaerts')];
   check(JSON.stringify(names) === JSON.stringify(['sportbonnii-rugby-spiele-wettkampfe-heimspiele.ics', 'sportbonnii-spiele-wettkampfe-auswartsspiele.ics', 'sportbonnii-ohne-heimspiele.ics']),
     'the download name names the side: Heimspiele, Auswärtsspiele, ohne Heimspiele', `download names: ${JSON.stringify(names)}`);
+  await open('#sport=rugby,fussball');
+  const sportsHint = await evaluate(`document.getElementById('sub-hint').textContent`);
+  check(sportsHint === 'Für genau diese Auswahl gibt es kein Abo. Dieses enthält mehr: Sportart gilt nur hier auf der Seite. Genau die angezeigten Termine gibt es einmalig als Datei („.ics“).', 'a feed that holds more than the two sports chosen says the sport is page-only', `sports sub hint: ${sportsHint}`);
+  // A club with one sport: its feed holds exactly what the view shows, so no hint claims otherwise.
   await open('#verein=rc-bonn-rhein-sieg&sport=rugby');
   const clubHint = await evaluate(`document.getElementById('sub-hint').textContent`);
-  check(clubHint === 'Das Abo enthält alle Termine von Rugby Club Bonn-Rhein-Sieg – Sportart, Art, Spielort, Suche und Zeitraum gelten nur hier auf der Seite.', 'a club feed with a sport chosen says the sport is page-only too', `club sub hint: ${clubHint}`);
+  check(/^Das Abo enthält genau diese Auswahl/.test(clubHint), 'a broader feed that holds exactly the dates of the view is called exact', `club sub hint: ${clubHint}`);
+  // The subscription follows the filter: the feed of exactly the view where the pipeline writes one, else a broader one that says so.
+  const offered = async (hash) => {
+    await open(hash);
+    return evaluate(`({ title: document.getElementById('sub-title').textContent, file: document.getElementById('sub-url').value.split('/data/ics/')[1], webcal: document.getElementById('sub-webcal').getAttribute('href').split('/data/ics/')[1],
+      hint: document.getElementById('sub-hint').textContent, hidden: document.getElementById('subscribe').hidden, download: !document.getElementById('download').disabled })`);
+  };
+  const EXACT = /^Das Abo enthält genau diese Auswahl/;
+  const BROADER = /^Für genau diese Auswahl gibt es kein Abo\. Dieses enthält mehr: /;
+  const feeds = [
+    ['', 'alle_ohne-jugend_heimspiele.ics', 'Heimspiele aller Vereine – ohne Jugend', EXACT, 'the default view'],
+    ['#alter=jugend', 'alle_jugend_heimspiele.ics', 'Heimspiele aller Vereine – nur Jugend', EXACT, '"Jugend"'],
+    ['#alter=u17', 'alle_jugend-u17_heimspiele.ics', 'Heimspiele aller Vereine – nur B-Jugend', EXACT, 'one class'],
+    ['#sport=rugby&art=alle&ort=alle&alter=jugend&zeit=alle', 'sport-rugby_jugend.ics', 'Rugby: Termine – nur Jugend', EXACT, 'a sport and "Jugend"'],
+    ['#art=alle&ort=alle&alter=alle&zeit=alle', 'alle.ics', 'Alle Termine aller Vereine', EXACT, 'everything'],
+    ['#q=Roleber', 'alle_ohne-jugend_heimspiele.ics', 'Heimspiele aller Vereine – ohne Jugend', /Suche gilt nur hier auf der Seite\. Genau die angezeigten Termine gibt es einmalig als Datei/, 'a search'],
+    ['#sport=tennis&alter=jugend', 'sport-tennis.ics', 'Alle Tennis-Termine', /Art, Spielort und Alter gelten nur hier/, 'a sport without youth dates (no such file)'],
+    ['#alter=u19,u13', 'alle_jugend_heimspiele.ics', 'Heimspiele aller Vereine – nur Jugend', /Alter gilt nur hier/, 'two classes'],
+    ['#alter=u17,u13', 'alle_jugend_heimspiele.ics', 'Heimspiele aller Vereine – nur Jugend', EXACT, 'two classes that are all the youth feed holds'],
+  ];
+  for (const [hash, file, title, hint, what] of feeds) {
+    const got = await offered(hash);
+    const exact = hint === EXACT;
+    check(!got.hidden && got.file === file && got.webcal === file && got.title === title && hint.test(got.hint) && (exact || BROADER.test(got.hint))
+      && subscription(hashState(hash), ctx, events).file === file,
+    `subscription for ${what}: ${file}${exact ? '' : ' — broader, and the hint says in what'}`, `subscription ${hash || '(default)'}: ${JSON.stringify(got)}`);
+  }
+  const searched = await offered('#q=Roleber');
+  check(searched.download, 'with a search the one-off download of the dates shown stays on offer', `download with a search: ${JSON.stringify(searched)}`);
+
 
   // --- 7. clubs
-  await open('#art=alle&ort=alle&zeit=alle&q=Jugendturnier');
+  await open('#art=alle&ort=alle&alter=alle&zeit=alle&q=Jugendturnier');
   check(await evaluate(`document.getElementById('table').textContent.includes('Uhrzeit noch offen')`), 'an unknown throw-off time is labelled in the table', 'unknown time label missing from the table');
-  await open('#ansicht=kalender&art=alle&ort=alle&zeit=alle&monat=2026-10&q=Jugendturnier');
+  await open('#ansicht=kalender&art=alle&ort=alle&alter=alle&zeit=alle&monat=2026-10&q=Jugendturnier');
   check(await evaluate(`[...document.querySelectorAll('.cal-ev')].some((c) => c.textContent.includes('Uhrzeit offen'))`), 'the month calendar labels an unknown throw-off time', 'unknown time label missing from the calendar');
   await open('#ansicht=vereine');
   check(await evaluate(`document.querySelector('table.sources').textContent.includes('Spielplan reicht nur bis 2026-11-06')`), 'source warnings are visible in the club directory', 'source warning missing');
@@ -702,7 +782,7 @@ try {
   check(newsCol.i === 4 && jetzt === 'Mo., 12. Okt.' && newsCol.cells.filter(([, c]) => c === '–').length === 2 && newsCol.cells.filter(([, c]) => /^\w{2}\., \d{1,2}\. /.test(c)).length === 3, 'sources table: "Neues zuletzt" shows the changed date (bonn.jetzt: Mo., 12. Okt.), a dash for disabled sources', `news column: ${JSON.stringify(newsCol)}`);
   await evaluate(`document.querySelector('[data-show-club="bsv-roleber"]').click(), true`);
   await settle();
-  check(await evaluate(`location.hash === '#art=alle&ort=alle&verein=bsv-roleber&zeit=alle' && document.getElementById('f-club').value === 'BSV Roleber'`) && await rows() === expectRows({ verein: 'bsv-roleber', art: [], ort: 'alle', zeit: 'alle' }), '"Termine" on a club card filters the table to all its dates', `club jump: ${await evaluate('location.hash')}`);
+  check(await evaluate(`location.hash === '#art=alle&ort=alle&alter=alle&verein=bsv-roleber&zeit=alle' && document.getElementById('f-club').value === 'BSV Roleber'`) && await rows() === expectRows({ verein: 'bsv-roleber', art: [], ort: 'alle', alter: 'alle', zeit: 'alle' }), '"Termine" on a club card filters the table to all its dates', `club jump: ${await evaluate('location.hash')}`);
   // The footer's „Quellen“ leads to the sources at the end of the directory, from any view; Back returns.
   await open();
   await clickAt(`document.getElementById('footer-sources')`);
@@ -830,7 +910,7 @@ try {
     'a right drag and a move after the capture is lost leave the map; the box itself never scrolls', `pointer guards: marker ${mx0}→${mx1}→${mx2}, released ${released}, scroll ${JSON.stringify(scrolled)}`);
   await evaluate(`document.querySelector('.map-panel-where [data-club]').click(), true`);
   await settle();
-  check(await evaluate(`location.hash`) === '#art=alle&ort=alle&verein=bsv-roleber&zeit=alle' && await rows() === expectRows({ verein: 'bsv-roleber', art: [], ort: 'alle', zeit: 'alle' }), 'the club in the panel opens all its dates in the table', `map club jump: ${await evaluate('location.hash')}`);
+  check(await evaluate(`location.hash`) === '#art=alle&ort=alle&alter=alle&verein=bsv-roleber&zeit=alle' && await rows() === expectRows({ verein: 'bsv-roleber', art: [], ort: 'alle', alter: 'alle', zeit: 'alle' }), 'the club in the panel opens all its dates in the table', `map club jump: ${await evaluate('location.hash')}`);
   await open('#ansicht=karte&sport=rugby&ort=auswaerts');
   const rugbyAway = await evaluate(`[...document.querySelectorAll('#map .map-marker')].map((b) => [b.dataset.marker, b.textContent])`);
   check(JSON.stringify(rugbyAway) === JSON.stringify([['rc-bonn-rhein-sieg/0', '']]), 'the filters narrow the map (rugby, away: the venue without dates)', `rugby away: ${JSON.stringify(rugbyAway)}`);
@@ -841,7 +921,7 @@ try {
   await settle();
   const gcTable = await evaluate(`({ hash: location.hash, tab: ${tabNow}, focus: document.activeElement?.id })`);
   check(gcMap.markers === 2 && gcMap.hidden === '1 Termin ist durch Filter ausgeblendet.' && gcMap.actions.join('|') === '1 Termin von Bonn Gamecocks zeigen|Filter zurücksetzen'
-    && gcTable.hash === '#art=alle&ort=alle&verein=bonn-gamecocks&zeit=alle' && gcTable.tab === 'tabelle' && gcTable.focus === 'tab-tabelle' && await rows() === gcAll,
+    && gcTable.hash === '#art=alle&ort=alle&alter=alle&verein=bonn-gamecocks&zeit=alle' && gcTable.tab === 'tabelle' && gcTable.focus === 'tab-tabelle' && await rows() === gcAll,
     'a map the filters empty says how many dates they hide; its button opens them in the table, focus on the tab', `empty map: ${JSON.stringify({ gcMap, gcTable })}`);
 
   // --- 8. phone width: cards and agenda
@@ -862,6 +942,65 @@ try {
   await waitFor(`document.querySelectorAll('#map .map-tile').length > 0`, 'the phone map to draw its tiles', 6000);
   const phoneMap = await evaluate(`({ w: document.querySelector('#map .map').getBoundingClientRect().width, markers: document.querySelectorAll('#map .map-marker').length, overflow: document.documentElement.scrollWidth > innerWidth + 1 })`);
   check(phoneMap.w > 300 && phoneMap.markers > 0 && !phoneMap.overflow, `390 px: the map spans ${Math.round(phoneMap.w)} px, no horizontal overflow`, `phone map: ${JSON.stringify(phoneMap)}`);
+  // --- 8a. „Auch in Bonn“: above the list, the next date of each sport the list does not hold — at every width
+  const wantAlso = alsoInBonn(events, defaultState(), ctx, applyFilters(events, defaultState(), ctx));
+  // What the first paint shows: measured in the page the moment it calls itself ready (a microtask after the first
+  // render, before the browser paints), and again once everything is in. The strip must be there from the start —
+  // one that came a frame later would push every painted row down.
+  const firstRow = `[...document.querySelectorAll('#table tbody tr, #table .card')].find((n) => n.getClientRects().length)`;
+  const placed = `({ strip: !document.getElementById('also').hidden && document.querySelectorAll('#also .also-item').length, row: Math.round((${firstRow})?.getBoundingClientRect().top * 10) / 10 + scrollY })`;
+  const probeId = (await t.send('Page.addScriptToEvaluateOnNewDocument', { source: `new MutationObserver((_, o) => {
+    if (!document.body?.classList.contains('is-ready')) return;
+    o.disconnect();
+    window.__firstPaint = ${placed};
+  }).observe(document, { attributes: true, subtree: true, attributeFilter: ['class'] });` })).identifier;
+  for (const width of [320, 390, 820, 1000, 1100]) {
+    await t.send('Emulation.setDeviceMetricsOverride', width < 600 ? { width, height: 844, deviceScaleFactor: 2, mobile: true } : { width, height: 900, deviceScaleFactor: 1, mobile: false });
+    await open();
+    await settle();
+    const strip = await evaluate(`(() => { const box = document.getElementById('also'); const w = document.documentElement.clientWidth; const items = [...box.querySelectorAll('.also-item')];
+      const row = box.querySelector('.also-list'); const list = document.getElementById('view-tabelle').getBoundingClientRect(); const r = box.getBoundingClientRect();
+      const before = (a, b) => Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+      const tops = new Set(items.map((a) => Math.round(a.getBoundingClientRect().top)));
+      return { hidden: box.hidden, tag: box.localName, live: box.closest('[aria-live], [role=status]') !== null || box.querySelector('[aria-live], [role=status]') !== null,
+        title: box.querySelector('h2').textContent, labelled: box.getAttribute('aria-labelledby') === box.querySelector('h2').id, sports: items.map((a) => a.dataset.sport),
+        texts: items.map((a) => [...a.children].map((c) => c.textContent)), coloured: items.every((a) => a.style.getPropertyValue('--sport') !== ''), links: items.every((a) => a.tabIndex === 0 && a.getAttribute('href').startsWith('#sport=')),
+        // An entry's own text never spills out of it; the entries stand within the screen, or — one row on a phone — within the row that scrolls.
+        spilt: items.filter((a) => a.scrollWidth > a.clientWidth + 1 || a.scrollHeight > a.clientHeight + 1).length,
+        out: items.filter((a) => { const q = a.getBoundingClientRect(); return q.left < -1 || q.right > w + 1; }).length,
+        rows: tops.size, scrolls: row.scrollWidth > row.clientWidth + 1, firstIn: items[0].getBoundingClientRect().left >= 0 && items[0].getBoundingClientRect().right <= w + 1,
+        order: before(document.getElementById('filters') ?? document.querySelector('.filters'), box) && before(document.getElementById('result'), box) && before(box, document.getElementById('table')),
+        above: r.bottom <= list.top + 1 && r.top >= document.querySelector('.view-bar').getBoundingClientRect().bottom - 1, height: Math.round(r.height),
+        overflow: document.documentElement.scrollWidth > document.documentElement.clientWidth + 1,
+        first: window.__firstPaint, now: ${placed} }; })()`);
+    const first = wantAlso[0];
+    const phone = width <= 640;
+    check(!strip.hidden && strip.tag === 'aside' && !strip.live && strip.title === 'Auch in Bonn' && strip.labelled && strip.sports.join() === wantAlso.map((x) => x.sport).join() && strip.sports.length > 0 && strip.coloured && strip.links
+      && strip.texts[0][0] === ctx.sportsById.get(first.sport).label && strip.texts[0][1] === first.event.title && strip.texts[0][2].includes(ctx.clubsById.get(first.event.club)?.name ?? '')
+      && strip.spilt === 0 && (phone ? strip.rows === 1 && strip.firstIn : strip.out === 0 && !strip.scrolls) && strip.order && strip.above && !strip.overflow,
+    `${width} px: „Auch in Bonn“ names ${strip.sports.length} sports (${strip.sports.join(', ')}) above the list and after the count, rarest first, ${phone ? `one row${strip.scrolls ? ' that scrolls in itself' : ''}` : `${strip.rows} row(s) within the screen`}, ${strip.height} px high, the page not wider than the screen`, `${width} px also: ${JSON.stringify(strip)}`);
+    check(strip.first && strip.first.strip === wantAlso.length && strip.now.strip === wantAlso.length && Math.abs(strip.first.row - strip.now.row) <= 0.5,
+      `${width} px: the strip is in the first paint, and the first row stays where that paint put it (${strip.now.row} px)`, `${width} px first paint: ${JSON.stringify({ first: strip.first, now: strip.now })}`);
+  }
+  await t.send('Page.removeScriptToEvaluateOnNewDocument', { identifier: probeId });
+  await t.send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false });
+  await open();
+  await evaluate(`document.querySelector('#also .also-item').focus(), true`);
+  const alsoFocus = await evaluate(`document.activeElement?.dataset?.sport ?? null`);
+  await clickAt(`document.querySelector('#also .also-item')`);
+  const went = await evaluate(`({ hash: location.hash, hidden: document.getElementById('also').hidden, focus: document.activeElement?.id ?? null, rows: document.querySelectorAll('#table tbody tr').length })`);
+  check(alsoFocus === wantAlso[0].sport && went.hash === `#sport=${wantAlso[0].sport}&art=alle&ort=alle&zeit=alle` && went.hidden && went.focus === 'result' && went.rows === expectRows({ sport: [wantAlso[0].sport], art: [], ort: 'alle', zeit: 'alle' }) && went.rows > 0,
+    `an entry is a link the keyboard reaches; it opens the sport's ${went.rows} date(s) of every kind (${went.hash}), the strip goes, focus on the count`, `also click: ${JSON.stringify({ alsoFocus, went })}`);
+  const noStrip = [];
+  for (const hash of ['#sport=rugby', '#verein=bsv-roleber', '#q=lauf', '#art=alle&ort=alle&zeit=alle', '#ansicht=kalender', '#ansicht=vereine']) {
+    await open(hash);
+    if (!(await evaluate(`document.getElementById('also').hidden`))) noStrip.push(hash);
+  }
+  check(noStrip.length === 0, 'no strip with a sport, a club or a search chosen, with nothing hidden, or beside the calendar and the directory', `strip shown for: ${noStrip.join(', ')}`);
+  await open('#alter=jugend');
+  const youthAlso = await evaluate(`[...document.querySelectorAll('#also .also-item')].map((a) => a.dataset.sport).join()`);
+  const wantYouth = alsoInBonn(events, { ...defaultState(), alter: 'jugend' }, ctx, applyFilters(events, { ...defaultState(), alter: 'jugend' }, ctx));
+  check(youthAlso === wantYouth.map((x) => x.sport).join(), `the strip follows the age filter: under "Jugend" ${wantYouth.length ? wantYouth.map((x) => x.sport).join(', ') : 'nothing'}`, `youth strip: ${youthAlso}`);
   // --- 8b. between phone and desktop: cards below 1000 px, the table from there on — and its narrowest form still has room for the titles
   // Every date, so each column holds its longest text. A desktop window has a scrollbar: the page must fit beside it (clientWidth), not just the window.
   const band = async (width) => {

@@ -159,7 +159,7 @@ test('legacy: a previous state without kind or home is accepted and gets both ba
   assert.ok(ok, 'the previous state survives the upgrade');
   // The snapshot's kinds and home flags were set from titles and places alone, so the upgrade restores it exactly.
   assert.deepEqual(ok.events, snapshot.events);
-  for (const e of ok.events) assert.equal(Object.keys(e).join(), [...EVENT_KEYS, ...(e.timeUnknown ? ['timeUnknown'] : [])].join());
+  for (const e of ok.events) assert.equal(Object.keys(e).join(), [...EVENT_KEYS, ...(e.age ? ['age'] : []), ...(e.timeUnknown ? ['timeUnknown'] : [])].join());
   const withKind = { ...snapshot, events: snapshot.events.map(({ home, ...e }) => e) };
   assert.deepEqual(acceptPrevious(withKind, status, null, clubsById).events, snapshot.events, 'a state with kind but without home gets home');
   assert.equal(acceptPrevious(snapshot, status).events.length, snapshot.events.length, 'a current state passes unchanged');
@@ -170,7 +170,13 @@ test('legacy: a previous state without kind or home is accepted and gets both ba
   assert.equal(upgradeLegacyEvent(atVenue).home, null, 'without the clubs nothing says');
   const odd = { ...legacy.events[0], extra: 1 };
   assert.equal(upgradeLegacyEvent(odd), odd, 'only the exact legacy shapes are upgraded');
-  assert.equal(acceptPrevious({ ...legacy, events: [odd] }, status), null, 'and anything else still fails the shape check');
+  // A key no build of ours knows is dropped on reading a previous state (contract.mjs knownEvent), so such an event is upgraded like any other …
+  assert.deepEqual(acceptPrevious({ ...legacy, events: [odd] }, status, null, clubsById).events, [snapshot.events[0]]);
+  // … and anything else still fails the shape check.
+  const { status: gone, ...short } = legacy.events[0];
+  assert.ok(gone);
+  assert.equal(acceptPrevious({ ...legacy, events: [short] }, status), null, 'a legacy event that lacks another key is refused');
+  assert.equal(acceptPrevious({ ...legacy, events: [{ ...legacy.events[0], id: 'x' }] }, status), null);
 });
 
 test('feed: CATEGORIES carry the sports, then the kind', () => {

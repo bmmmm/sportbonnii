@@ -1,6 +1,6 @@
 // The ingest run: registry → every enabled source → normalised, merged,
 // deduplicated → site/data/{events,status,clubs,sports,meta}.json and the
-// ICS feeds site/data/ics/{alle,sport-<id>,verein-<id>}.ics.
+// ICS feeds site/data/ics/{alle,sport-<id>,verein-<id>}[_<age>][_<cut>].ics (site/state.js: feedVariants).
 //
 // Window: the 1st of the previous month up to the 1st of the month 13 months
 // ahead (Berlin), so it moves monthly and two runs in one month agree.
@@ -28,12 +28,13 @@ import { fileURLToPath } from 'node:url';
 import { loadRegistry, REGISTRY_DIR, fallbackPath } from './registry.mjs';
 import { loadAdapter } from './adapters/index.mjs';
 import { createNet, NetError } from './net.mjs';
-import { buildContext, normalizeEvent, eventKind, homeGame, titleCancels, tidyTitle, excludedEvent, sourceTiming } from './model.mjs';
+import { buildContext, normalizeEvent, eventKind, homeGame, titleCancels, tidyTitle, excludedEvent, sourceTiming, ageOf } from './model.mjs';
 import { sourceWarnings } from './health.mjs';
 import { mergeRun } from './merge.mjs';
-import { formatEventsJson, formatJson, checkEvent, EVENT_KEYS, eventKeys, STATES } from './contract.mjs';
+import { formatEventsJson, formatJson, checkEvent, knownEvent, EVENT_KEYS, OPTIONAL_KEYS, eventKeys, STATES } from './contract.mjs';
 import { addMonths, berlinDate } from './tz.mjs';
 import { serializeFeed } from '../site/ics.js';
+import { feedVariants, feedEvents, feedFile, feedName } from '../site/state.js';
 
 export const DEFAULT_OUT = fileURLToPath(new URL('../site/data/', import.meta.url));
 export const MAX_PARALLEL = 4;
@@ -60,7 +61,7 @@ const LEGACY_SHAPES = [['kind', 'home'], ['home']].map((missing) => EVENT_KEYS.f
  * `clubsById` maps registry club ids to clubs (for their venues).
  */
 export function upgradeLegacyEvent(e, clubsById = new Map()) {
-  if (!e || typeof e !== 'object' || !LEGACY_SHAPES.includes(Object.keys(e).filter((k) => k !== 'timeUnknown').join()) || typeof e.title !== 'string') return e;
+  if (!e || typeof e !== 'object' || !LEGACY_SHAPES.includes(Object.keys(e).filter((k) => !OPTIONAL_KEYS.includes(k)).join()) || typeof e.title !== 'string') return e;
   const kind = 'kind' in e ? e.kind : eventKind(e.title, [], null);
   const home = homeGame(e.title, e.location, clubsById.get(e.club) ?? null, kind);
   return Object.fromEntries(eventKeys(e).map((k) => [k, k === 'kind' ? kind : k === 'home' ? home : e[k]]));
@@ -82,6 +83,10 @@ const KIND_RANK = { spiel: 1, veranstaltung: 2, training: 3 };
  * source to answer);
  * a cancellation is only ever added: events.json cannot tell the feed's
  * from the title's, so a rule that narrows cancel words waits for the source.
+ * The age classes are the title's alone (model.mjs ageOf, with the club for
+ * the sides of a pairing): they are read again and replace the stored ones,
+ * so an event published before `age` existed gets it here and a class a
+ * rule no longer reads goes.
  */
 export function refreshEvent(e, clubsById = new Map()) {
   const title = tidyTitle(e.title);
@@ -89,17 +94,23 @@ export function refreshEvent(e, clubsById = new Map()) {
   const kind = byTitle === KEEP || KIND_RANK[e.kind] > KIND_RANK[byTitle] ? e.kind : byTitle;
   const home = homeGame(title, e.location, clubsById.get(e.club) ?? null, kind);
   const status = e.status === 'cancelled' || titleCancels(title) ? 'cancelled' : 'confirmed';
-  if (title === e.title && kind === e.kind && home === e.home && status === e.status) return e;
-  return { ...e, title, kind, home, status };
+  const age = ageOf(title, clubsById.get(e.club) ?? null);
+  if (title === e.title && kind === e.kind && home === e.home && status === e.status && age.join() === (e.age ?? []).join()) return e;
+  const next = { ...e, title, kind, home, status, ...(age.length ? { age } : {}) };
+  if (!age.length) delete next.age;
+  // Keys in contract order: an added `age` belongs before `timeUnknown`.
+  return Object.fromEntries(eventKeys(next).map((k) => [k, next[k]]));
 }
 
 /**
  * Previous events/status if they pass the shape check, else null. The window
  * and the build (meta.json, optional) decide whether validators may be reused.
+ * An event's keys this build does not know are dropped first (contract.mjs
+ * knownEvent): the state a later build published is kept after a revert.
  */
 export function acceptPrevious(eventsDoc, statusDoc, metaDoc = null, clubsById = new Map()) {
   if (!eventsDoc || eventsDoc.version !== 1 || !Array.isArray(eventsDoc.events)) return null;
-  const events = eventsDoc.events.map((e) => upgradeLegacyEvent(e, clubsById));
+  const events = eventsDoc.events.map((e) => upgradeLegacyEvent(knownEvent(e), clubsById));
   if (events.some((e) => checkEvent(e).length)) return null;
   if (!statusDoc || typeof statusDoc !== 'object' || Array.isArray(statusDoc)) return null;
   for (const s of Object.values(statusDoc)) {
@@ -377,7 +388,7 @@ export function publicRegistry(registry) {
 async function writeOutputs({ outDir, registry, window, events, status, now, build, health }) {
   const icsDir = join(outDir, 'ics');
   await mkdir(icsDir, { recursive: true });
-  for (const f of await readdir(icsDir)) if (f.endsWith('.ics')) await rm(join(icsDir, f));
+  await Promise.all((await readdir(icsDir)).filter((f) => f.endsWith('.ics')).map((f) => rm(join(icsDir, f))));
   const enabled = Object.values(status).filter((s) => s.state !== 'disabled');
   const files = {
     'events.json': formatEventsJson({ window, events }),
@@ -394,16 +405,28 @@ async function writeOutputs({ outDir, registry, window, events, status, now, bui
   };
   for (const [name, text] of Object.entries(files)) await writeFile(join(outDir, name), text);
 
+  await writeFeeds({ icsDir, registry, window, events });
+}
+
+const WRITE_BATCH = 64;
+
+/**
+ * Every feed of the set (site/state.js feedVariants) into `icsDir`, on every
+ * run: an address is subscribed to for good, so a variant whose dates ran
+ * out is an empty calendar, never a missing file. (The page offers a variant
+ * only while it holds a date: feedOffered.) → the number of files.
+ */
+export async function writeFeeds({ icsDir, registry, window, events }) {
   const labels = Object.fromEntries(registry.sports.map((s) => [s.id, s.label]));
   const clubNames = Object.fromEntries(registry.clubs.map((c) => [c.id, c.name]));
-  const feed = (name, list) => serializeFeed(list, { name, windowFrom: window.from, labels, clubNames });
-  await writeFile(join(icsDir, 'alle.ics'), feed('Sport in Bonn – alle Termine', events));
-  for (const s of registry.sports) {
-    await writeFile(join(icsDir, `sport-${s.id}.ics`), feed(`Sport in Bonn – ${s.label}`, events.filter((e) => e.sports.includes(s.id))));
+  const names = { sportsById: new Map(registry.sports.map((s) => [s.id, s])), clubsById: new Map(registry.clubs.map((c) => [c.id, c])) };
+  const variants = feedVariants(registry.sports.map((s) => s.id), registry.clubs.map((c) => c.id));
+  // A few thousand small files: written side by side, a handful at a time.
+  for (let i = 0; i < variants.length; i += WRITE_BATCH) {
+    await Promise.all(variants.slice(i, i + WRITE_BATCH).map((v) =>
+      writeFile(join(icsDir, feedFile(v)), serializeFeed(feedEvents(events, v), { name: feedName(v, names), windowFrom: window.from, labels, clubNames }))));
   }
-  for (const c of registry.clubs) {
-    await writeFile(join(icsDir, `verein-${c.id}.ics`), feed(`${c.name} – Termine`, events.filter((e) => e.club === c.id)));
-  }
+  return variants.length;
 }
 
 // Foreign text goes into the CI job summary: code-quote it so it cannot become markup.

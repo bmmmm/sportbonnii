@@ -287,7 +287,23 @@ function fastForwardAnchor(master, hint, notAfter) {
   return null;
 }
 
-const HTML_MARK = /<\/?(?:a|p|br|div|span|b|i|u|em|strong|ul|ol|li|h[1-6])\b[^>]*>|&(?:[a-z]+|#\d+|#x[0-9a-f]+);/i;
+const HTML_TAG = /<\/?(?:a|p|br|div|span|b|i|u|em|strong|ul|ol|li|h[1-6])\b/gi;
+const HTML_ENTITY = /&(?:[a-z]+|#\d+|#x[0-9a-f]+);/i;
+
+/**
+ * Does the text hold real markup — a known tag that is closed somewhere, or
+ * an entity? What /<\/?(?:a|p|…)\b[^>]*>/ finds, without its cost: that
+ * pattern walks to the end of the text from every unclosed "<a " (100 000 of
+ * them: a minute). Here the last ">" is looked up once.
+ */
+export function hasMarkup(text) {
+  if (HTML_ENTITY.test(text)) return true;
+  const last = text.lastIndexOf('>');
+  if (last === -1) return false;
+  HTML_TAG.lastIndex = 0;
+  const m = HTML_TAG.exec(text);
+  return m !== null && m.index + m[0].length <= last;
+}
 
 /**
  * Plain text for DESCRIPTION. Google writes HTML there; only real markup
@@ -295,7 +311,7 @@ const HTML_MARK = /<\/?(?:a|p|br|div|span|b|i|u|em|strong|ul|ol|li|h[1-6])\b[^>]
  */
 export function descriptionText(raw) {
   const text = String(raw);
-  return HTML_MARK.test(text) ? htmlToText(text) : text.trim();
+  return hasMarkup(text) ? htmlToText(text) : text.trim();
 }
 
 /** Google Calendar wraps a description's links in its redirect (google.com/url?q=…): the target, else the href as it is. */

@@ -54,6 +54,18 @@ CATEGORIES:Leichtathletik & Laufen,Training
 STATUS:CONFIRMED
 END:VEVENT
 BEGIN:VEVENT
+UID:daf9491fa7749078@sportbonnii
+DTSTAMP:20260901T000000Z
+DTSTART:20261016T160000Z
+DTEND:20261016T173000Z
+SUMMARY:B-Junioren Kreisliga: BSV Roleber – SV Beuel 06
+DESCRIPTION:Verein: BSV Roleber
+LOCATION:Sportplatz Roleber\, Bonn
+URL:https://bsvroleber.de/event/b-junioren-sv-beuel/
+CATEGORIES:Fußball,Spiel,Jugend,B-Jugend
+STATUS:CONFIRMED
+END:VEVENT
+BEGIN:VEVENT
 UID:0c5e9eb6bf07b429@sportbonnii
 DTSTAMP:20260901T000000Z
 DTSTART:20261017T100000Z
@@ -101,6 +113,16 @@ CATEGORIES:Rugby,Spiel
 STATUS:CONFIRMED
 END:VEVENT
 BEGIN:VEVENT
+UID:5a5462094fd67855@sportbonnii
+DTSTAMP:20260901T000000Z
+DTSTART:20261018T080000Z
+DTEND:20261018T130000Z
+SUMMARY:U16/U18 Heimturnier
+DESCRIPTION:Verein: Rugby Club Bonn-Rhein-Sieg
+CATEGORIES:Rugby,Spiel,Jugend,A-Jugend,B-Jugend
+STATUS:CONFIRMED
+END:VEVENT
+BEGIN:VEVENT
 UID:ee609bbd1cf05c93@sportbonnii
 DTSTAMP:20260901T000000Z
 DTSTART:20261018T090000Z
@@ -144,7 +166,7 @@ SUMMARY:Jugendturnier U12
 DESCRIPTION:Uhrzeit noch offen. Bitte beim Verein prüfen.\n\nVerein: Rugby
   Club Bonn-Rhein-Sieg
 LOCATION:Rugbyplatz Rheinaue\, Ludwig-Erhard-Allee\, Bonn
-CATEGORIES:Rugby,Spiel
+CATEGORIES:Rugby,Spiel,Jugend,D-Jugend
 STATUS:CANCELLED
 TRANSP:TRANSPARENT
 END:VEVENT
@@ -260,7 +282,7 @@ DTEND;VALUE=DATE:20261130
 SUMMARY:Trainingslager Jugend
 DESCRIPTION:Verein: Rugby Club Bonn-Rhein-Sieg
 LOCATION:Sportschule Hennef
-CATEGORIES:Rugby,Training
+CATEGORIES:Rugby,Training,Jugend
 STATUS:CONFIRMED
 END:VEVENT
 BEGIN:VEVENT
@@ -272,7 +294,7 @@ SUMMARY:Weihnachtsfeier der Jugend
 DESCRIPTION:Verein: BSV Roleber
 LOCATION:Vereinsheim BSV Roleber\, Bonn
 URL:https://bsvroleber.de/event/weihnachtsfeier/
-CATEGORIES:Fußball,Veranstaltung
+CATEGORIES:Fußball,Veranstaltung,Jugend
 STATUS:CONFIRMED
 END:VEVENT
 BEGIN:VEVENT

@@ -3,12 +3,34 @@
 // formatters below; the tests, the web-smoke gate and the committed
 // snapshot test/fixtures/site-data/ are all judged by checkSiteData.
 import { instantOf, addDays } from './tz.mjs';
-import { KIND_IDS, VENUE_USES } from '../site/kinds.js';
+import { KIND_IDS, VENUE_USES, AGE_IDS } from '../site/kinds.js';
 import { MAX_VENUES, VENUE_BOUNDS, OSM_REF, VENUE_FIELDS } from './registry.mjs';
 
 export const EVENT_KEYS = ['id', 'club', 'sports', 'kind', 'home', 'title', 'start', 'end', 'allDay', 'location', 'url', 'description', 'source', 'status'];
-/** Existing events keep their shape; date-only entries may append this explicit uncertainty flag. */
-export const eventKeys = (e) => 'timeUnknown' in e ? [...EVENT_KEYS, 'timeUnknown'] : EVENT_KEYS;
+/**
+ * Existing events keep their shape. Two optional keys follow, in this order: `age` — the youth age classes
+ * of the date (kinds.js AGES; a date for adults or for everyone has none) — and the explicit uncertainty flag
+ * of a date-only entry.
+ */
+export const OPTIONAL_KEYS = ['age', 'timeUnknown'];
+export const eventKeys = (e) => {
+  const extra = OPTIONAL_KEYS.filter((k) => k in e);
+  return extra.length ? [...EVENT_KEYS, ...extra] : EVENT_KEYS;
+};
+const KNOWN_KEYS = new Set([...EVENT_KEYS, ...OPTIONAL_KEYS]);
+/**
+ * An event of a PREVIOUS state as this build reads it: keys it does not know are dropped, the others stay as
+ * they are and in their order. A later build may add a key; without this, going back to this build would
+ * reject its whole events.json and start as a first deploy, a failing source with no dates to keep. Only for
+ * reading the previous state (run.mjs acceptPrevious) — what this build writes is judged by checkEvent, which
+ * allows no key it does not name. A known key with a value this build does not know still fails there.
+ */
+export function knownEvent(e) {
+  if (!e || typeof e !== 'object' || Array.isArray(e)) return e;
+  const keys = Object.keys(e);
+  if (keys.every((k) => KNOWN_KEYS.has(k))) return e;
+  return Object.fromEntries(keys.filter((k) => KNOWN_KEYS.has(k)).map((k) => [k, e[k]]));
+}
 export const STATES = ['ok', 'partial', 'error', 'blocked', 'disabled'];
 export const STATUSES = ['confirmed', 'cancelled'];
 export const MAX_TITLE = 200;
@@ -75,6 +97,7 @@ export function checkEvent(e, { sportIds, clubIds } = {}) {
   const keys = Object.keys(e);
   const expected = eventKeys(e);
   if (keys.join() !== expected.join()) errs.push(`${at}: keys must be exactly ${expected.join(', ')} in that order, got ${keys.join(', ')}`);
+  if ('age' in e && !(Array.isArray(e.age) && e.age.length > 0 && e.age.join() === AGE_IDS.filter((a) => e.age.includes(a)).join())) errs.push(`${at}: age must list youth classes (${AGE_IDS.join(', ')}) once each, oldest first, or be left out`);
   if ('timeUnknown' in e && (e.timeUnknown !== true || !e.allDay)) errs.push(`${at}: timeUnknown must be true on a date-only event`);
   if (!ID.test(e.id)) errs.push(`${at}: id must be 16 hex digits`);
   if (e.club !== null && (typeof e.club !== 'string' || (clubIds && !clubIds.has(e.club)))) errs.push(`${at}: club must be a registry club id or null`);
