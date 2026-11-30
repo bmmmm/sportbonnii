@@ -93,6 +93,13 @@ test('each rule goes red on its own mutant', () => {
     ['duplicate source id', (c) => { const k = c.clubs.find((x) => x.sources.length); k.sources.push({ ...k.sources[0] }); }, /duplicate source id/],
     ['source sport outside the club', (c) => { const k = c.clubs.find((x) => x.id === 'bsv-roleber'); k.sources[0].sports = ['rugby']; }, /not one of the club's sports/],
     ['tagMap to unknown sport', (c) => { c.platforms[0].sources[0].tagMap.Fahrrad = 'bmx'; }, /unknown sport "bmx"/],
+    ['tagMap to a sport the club does not have', (c) => { const k = c.clubs.find((x) => x.id === 'bsv-roleber'); k.sources[0].tagMap = { Rugby: 'rugby' }; }, /tagMap maps "Rugby" to "rugby", which is not one of the (club|source)'s sports/],
+    ['a source sport twice', (c) => { const k = c.clubs.find((x) => x.id === 'bsv-roleber'); k.sources[0].sports = [k.sports[0], k.sports[0]]; }, /sources\[0\][^\n]*: sports lists a sport twice/],
+    ['the same source url twice', (c) => { const [a, b] = c.clubs.filter((x) => x.sources.length); b.sources[0].url = a.sources[0].url; }, /url is already the source /],
+    ['an include with the = form', (c) => { c.clubs.find((x) => x.sources.length).sources[0].include = ['=Bonner SC']; }, /include takes plain texts/],
+    ['a two-letter alias', (c) => { gamecocks(c).aliases.push('SV'); }, /\(bonn-gamecocks\): alias "SV" is too short to name a club/],
+    ['a name in two scripts', (c) => { c.clubs.push(club('ssf-b-nn', 'SSF B\u043Enn', 'https://example.org/')); }, /\(ssf-b-nn\): name mixes Latin with Cyrillic or Greek letters/],
+    ['website with the root dot', (c) => { c.clubs.push(club('ssf-punkt', 'Punkt Bonn', 'https://www.ssfbonn.de./')); }, /\(ssf-punkt\): website https:\/\/www\.ssfbonn\.de\.\/ is the site of ssf-bonn/],
     ['enabled not boolean', (c) => { c.platforms[0].sources[0].enabled = 'yes'; }, /enabled must be true or false/],
     ['duplicate sport id', (_, s) => { s.sports[1].id = s.sports[0].id; }, /duplicate sport id/],
     ['catch-all removed', (_, s) => { s.sports = s.sports.filter((x) => x.id !== 'sonstiges'); }, /sonstiges/],
@@ -163,6 +170,7 @@ test('sameSite: a subdomain is the club, a shared host is not', () => {
   assert.equal(sameSite('https://sites.google.com/view/a/termine', 'https://sites.google.com/view/a'), true);
   assert.equal(sameSite('https://a.github.io/', 'https://b.github.io/'), false);
   assert.equal(sameSite('https://notssfbonn.de/', 'https://ssfbonn.de/'), false);
+  assert.equal(sameSite('https://www.ssfbonn.de./', 'https://ssfbonn.de/'), true, 'the root dot names the same host');
   assert.equal(sameSite('javascript:alert(1)', 'https://ssfbonn.de/'), false);
   assert.equal(sameSite(undefined, 'https://ssfbonn.de/'), false);
 });
