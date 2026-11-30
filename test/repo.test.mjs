@@ -52,16 +52,27 @@ function repoFiles() {
   }
 }
 
+// Built from parts so this file does not match itself.
+const HOME = ['/ho', 'me/'].join('');
+// A Linux home where a path starts — not the same word inside a URL a fixture captured (a club's page under …/home/…).
+const LINUX_HOME = new RegExp(`(?<![\\w.~%-])${HOME}[\\w.-]+`);
+const LEAKS = [new RegExp(['/Us', 'ers/'].join('')), LINUX_HOME, new RegExp(['git', 'example', 'de'].join('\\.'))];
+
+test('the Linux home pattern fires where a path starts, not inside a URL', () => {
+  const leaks = [`${HOME}alice/repos/x`, `cd ${HOME}alice/`, `"cwd": "${HOME}build-01/work"`, `at file://${HOME}a.b/x.mjs:3:1`, `PATH=/usr/bin:${HOME}alice/.local/bin`, `(${HOME}alice/x)`, `HOME=${HOME}alice`];
+  for (const text of leaks) assert.match(text, LINUX_HOME);
+  const fine = [`https://example.org${HOME}termine/`, `https://www.verein.example:8443${HOME}aktuelles/`, `https://example.org/de${HOME}kontakt/`, `webcal://cal.example${HOME}a.ics`, 'https://example.org/home', `the ${HOME} directory`];
+  for (const text of fine) assert.doesNotMatch(text, LINUX_HOME);
+});
+
 test('no tracked file names a home directory or the private forge host', () => {
   const files = repoFiles();
   assert.ok(files.length > 10, `git ls-files listed only ${files.length} files`);
-  // Built from parts so this file does not match itself.
-  const patterns = [new RegExp(['/Us', 'ers/'].join('')), new RegExp(['git', 'example', 'de'].join('\\.'))];
   const hits = [];
   for (const f of files) {
     let text;
     try { text = readFileSync(new URL(`../${f}`, import.meta.url), 'utf8'); } catch { continue; }
-    for (const re of patterns) if (re.test(text)) hits.push(`${f}: ${re}`);
+    for (const re of LEAKS) if (re.test(text)) hits.push(`${f}: ${re}`);
   }
   assert.deepEqual(hits, []);
 });

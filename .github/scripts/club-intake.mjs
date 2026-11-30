@@ -8,7 +8,9 @@
 //
 // validate parses the form, derives the club id, checks it against the
 // registry (departmentConflict: id, name or alias, a department of a listed
-// club, website host; https, known sports), runs the
+// club, website host; https, known sports), refuses names with invisible
+// characters and addresses with whitespace or credentials (formUrl: only the
+// parsed href is stored), runs the
 // source detection on the calendar URL (https/443 only, private-address
 // guard per hop, four lookups — their redirects and robots.txt not counted —
 // 10 s and 2 MB each) and validates the patched
@@ -30,7 +32,7 @@ import {
   validateRegistry, readRegistry, canonicalJson, canonicalClubs, departmentConflict, nameKey, siteOf, DISTRICTS, REGISTRY_DIR,
 } from '../../pipeline/registry.mjs';
 import { renderOverview } from '../../pipeline/overview.mjs';
-import { detectSource, sourceSnippet } from '../../pipeline/detect.mjs';
+import { detectSource, sourceSnippet, webcalToHttps } from '../../pipeline/detect.mjs';
 import { createNet } from '../../pipeline/net.mjs';
 
 export const FIELDS = {
@@ -76,12 +78,36 @@ export function slugify(name) {
 
 const oneLine = (text) => (text ?? '').replace(/\s+/g, ' ').trim();
 
-/** Adds a problem when a name from the form is too long or carries markup characters; true when it is fine. */
+// Control and format characters and whatever else renders as nothing: a bidi override, a zero-width space,
+// a soft hyphen, a variation selector, a Hangul filler — nothing a reviewer sees.
+const INVISIBLE = /[\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}]/u;
+
+/** Adds a problem when a name from the form is too long or carries markup or invisible characters; true when it is fine. */
 function nameFits(text, subject, problems) {
   if (text.length > MAX_NAME) problems.push(`${subject} ist länger als ${MAX_NAME} Zeichen.`);
   else if (/[@`<>{}[\]\\|#*_~]/.test(text)) problems.push(`${subject} enthält Zeichen, die in einem Namen nicht vorkommen (@ \` < > { } [ ] \\ | # * _ ~).`);
+  else if (INVISIBLE.test(text)) problems.push(`${subject} enthält unsichtbare Zeichen (Steuer- oder Formatzeichen) – bitte neu eintippen.`);
   else return true;
   return false;
+}
+
+/**
+ * An address from the form in the spelling the registry stores: the parsed
+ * href (host lowercase, a bare origin with its slash, markup percent-encoded
+ * — what every listed entry already is). Adds a problem and returns null for
+ * text that is no URL of `schemes`, carries whitespace or invisible
+ * characters (the parser would drop a line break silently), or credentials.
+ */
+function formUrl(text, subject, schemes, problems) {
+  let u = null;
+  try {
+    u = new URL(text);
+  } catch { /* reported below */ }
+  if (!u || !schemes.includes(u.protocol)) problems.push(`${subject} muss eine vollständige Adresse sein (https://…).`);
+  else if (/\s/.test(text) || INVISIBLE.test(text)) problems.push(`${subject} enthält Leerzeichen oder unsichtbare Zeichen.`);
+  else if (u.username || u.password) problems.push(`${subject} darf keine Zugangsdaten enthalten (name:passwort@…).`);
+  else return u.href;
+  return null;
 }
 
 const DEPARTMENTS_LIVE_IN_THE_CLUB = 'Abteilungen stehen beim Verein – fehlt dort eine Sportart oder ein Kalender, ergänzt das Projekt sie von Hand.';
@@ -140,7 +166,7 @@ export async function buildEntry(form, { clubsDoc, sportsDoc, detect }) {
   const clubs = clubsDoc.clubs ?? [];
   const owners = [...clubs, ...(clubsDoc.platforms ?? [])];
   if (clubName && !id) problems.push(parent ? 'Aus dem Namen unter „Abteilung von“ lässt sich keine Kennung bilden.' : 'Aus dem Vereinsnamen lässt sich keine Kennung bilden.');
-  const aliases = parent && name && parent !== name && departmentAlias(name, parent) ? [parent, name] : [clubName];
+  const aliases = parent && name && nameKey(parent) !== nameKey(name) && departmentAlias(name, parent) ? [parent, name] : [clubName];
 
   const labelToId = new Map(sportsDoc.sports.map((s) => [s.label.toLowerCase(), s.id]));
   const picked = (form[FIELDS.sports] ?? '').split(/,\s+/).map((s) => s.trim()).filter(Boolean);
@@ -152,19 +178,13 @@ export async function buildEntry(form, { clubsDoc, sportsDoc, detect }) {
   }
   if (!picked.length) problems.push('Bitte mindestens eine Sportart wählen.');
 
-  const website = (form[FIELDS.website] ?? '').trim();
-  let websiteOk = false;
-  try {
-    const u = new URL(website);
-    // http is fine for a website the page only links to (the registry allows it); feeds must be https.
-    websiteOk = u.protocol === 'https:' || u.protocol === 'http:';
-  } catch { /* reported below */ }
-  if (!websiteOk) problems.push('Die Website muss eine vollständige Adresse sein (https://…).');
+  // http is fine for a website the page only links to (the registry allows it); feeds must be https.
+  const website = formUrl((form[FIELDS.website] ?? '').trim(), 'Die Website', ['https:', 'http:'], problems);
 
   if (id) {
     // Only names and a website that passed their checks take part — nothing unchecked is echoed.
     const checked = [parentOk && parent, nameOk && name].filter(Boolean);
-    const probe = { id, name: checked[0], aliases: checked, website: websiteOk ? website : undefined };
+    const probe = { id, name: checked[0], aliases: checked, website: website ?? undefined };
     const conflict = departmentConflict(probe, owners);
     if (conflict) problems.push(conflictProblem(conflict, { shown: nameOk ? `„${name}“` : 'Der Verein', parent, website }));
   }
@@ -178,8 +198,10 @@ export async function buildEntry(form, { clubsDoc, sportsDoc, detect }) {
   const calendarUrl = (form[FIELDS.calendar] ?? '').trim();
   let detection = null;
   const sources = [];
-  if (calendarUrl) {
-    detection = await detect(calendarUrl);
+  // Checked like the website before anything is fetched: detection hands an address that is a calendar back as given.
+  const feedUrl = calendarUrl ? formUrl(webcalToHttps(calendarUrl), 'Die Kalender-Adresse', ['https:'], problems) : null;
+  if (feedUrl) {
+    detection = await detect(feedUrl);
     if (detection.ok) sources.push(sourceSnippet(detection));
     else problems.push(`Unter der Kalender-Adresse wurde kein lesbarer Kalender gefunden: ${detection.diagnosis}`);
   }
@@ -187,7 +209,7 @@ export async function buildEntry(form, { clubsDoc, sportsDoc, detect }) {
   const club = {
     id, name: clubName, sports,
     ...(district ? { district } : {}),
-    website, aliases, active: true, sources,
+    website: website ?? '', aliases, active: true, sources,
   };
   return { club, problems, detection, calendarUrl };
 }

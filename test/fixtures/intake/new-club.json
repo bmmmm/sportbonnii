@@ -1,0 +1,21 @@
+{
+  "active": true,
+  "aliases": [
+    "Turnverein Kessenich 1898 e.V."
+  ],
+  "district": "Bonn",
+  "id": "turnverein-kessenich-1898",
+  "name": "Turnverein Kessenich 1898 e.V.",
+  "sources": [
+    {
+      "id": "kalender",
+      "type": "ical",
+      "url": "https://www.tv-kessenich.de/termine.ics"
+    }
+  ],
+  "sports": [
+    "handball",
+    "turnen"
+  ],
+  "website": "https://www.tv-kessenich.de/"
+}

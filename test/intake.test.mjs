@@ -43,6 +43,7 @@ test('a complete suggestion with a calendar becomes a new, valid, canonical club
   });
   assert.deepEqual(r.files.map((f) => f.path), ['registry/clubs/turnverein-kessenich-1898.json', 'docs/vereine.md']);
   assert.deepEqual(r.files[0], { path: 'registry/clubs/turnverein-kessenich-1898.json', text: canonicalJson(r.club) });
+  assert.equal(r.files[0].text, fx('new-club.json'), 'the club file, byte for byte');
   assert.deepEqual(publishableFiles(r.files), r.files);
   // Written into a copy of the registry, the club file makes a valid registry with exactly one more club.
   const dir = await mkdtemp(join(tmpdir(), 'sb-intake-'));
@@ -150,6 +151,14 @@ test('a bare department name never becomes an alias of its club', async () => {
   assert.deepEqual(r.club.aliases, ['Post SV Bonn', 'Post SV Tischtennis']);
 });
 
+test('a department named like its club but for case or e.V. adds no second alias', async () => {
+  const body = fx('new-club.md').replace('Turnverein Kessenich 1898 e.V.', 'TURNVEREIN Kessenich 1898')
+    .replace('### Abteilung von\n\n_No response_', '### Abteilung von\n\nTurnverein Kessenich 1898 e.V.');
+  const r = await validate({ body, number: 18, detect: icsFound });
+  assert.equal(r.ok, true, r.problems.join('; '));
+  assert.deepEqual(r.club.aliases, ['Turnverein Kessenich 1898 e.V.']);
+});
+
 test('websites: http is accepted, a shared host counts per path', async () => {
   const http = fx('new-club.md').replace('https://www.tv-kessenich.de/', 'http://www.tv-kessenich.de/');
   assert.equal((await validate({ body: http, number: 13, detect: icsFound })).ok, true);
@@ -160,6 +169,84 @@ test('websites: http is accepted, a shared host counts per path', async () => {
   assert.deepEqual(other.problems, []);
   const same = await buildEntry(form, { clubsDoc: shared('/view/tvk'), sportsDoc: { sports }, detect: icsFound });
   assert.match(same.problems.join(), /steht schon/);
+});
+
+const SITE = 'https://www.tv-kessenich.de/';
+const FEED = 'https://www.tv-kessenich.de/termine.ics';
+const withSite = (url) => fx('new-club.md').replace(`${SITE}\n`, () => `${url}\n`);
+const withFeed = (url) => fx('new-club.md').replace(FEED, () => url);
+const withName = (name) => fx('new-club.md').replace('Turnverein Kessenich 1898 e.V.', () => name);
+
+test('addresses with whitespace, invisible characters or credentials are refused, and nothing is fetched', async () => {
+  const neverDetect = () => { throw new Error('detect must not run on a refused address'); };
+  const blank = (subject) => new RegExp(`^${subject} enthält Leerzeichen oder unsichtbare Zeichen\\.$`, 'm');
+  const credentials = (subject) => new RegExp(`^${subject} darf keine Zugangsdaten enthalten \\(name:passwort@…\\)\\.$`, 'm');
+  const cases = [
+    ['website with a line break', withSite(`${SITE}\nfoo`), blank('Die Website')],
+    ['website with a space', withSite(`${SITE}unsere termine`), blank('Die Website')],
+    ['website with a tab', withSite(`${SITE}a\tb`), blank('Die Website')],
+    ['website with a control character', withSite(`${SITE}a\u0007b`), blank('Die Website')],
+    ['website with a bidi override', withSite(`${SITE}\u202Egro.live`), blank('Die Website')],
+    ['website with a zero-width space', withSite(`${SITE}\u200B`), blank('Die Website')],
+    ['website with user and password', withSite('https://user:pw@www.tv-kessenich.de/'), credentials('Die Website')],
+    ['website with a user only', withSite('https://www.bank.example@www.tv-kessenich.de/'), credentials('Die Website')],
+    ['calendar with a line break', withFeed(`${FEED}\nfoo`), blank('Die Kalender-Adresse')],
+    ['calendar with a zero-width space', withFeed(`${FEED}\u200B`), blank('Die Kalender-Adresse')],
+    ['calendar with credentials', withFeed('https://user:pw@www.tv-kessenich.de/termine.ics'), credentials('Die Kalender-Adresse')],
+    ['webcal calendar with credentials', withFeed('webcal://user:pw@www.tv-kessenich.de/termine.ics'), credentials('Die Kalender-Adresse')],
+    ['calendar over http', withFeed('http://www.tv-kessenich.de/termine.ics'), /^Die Kalender-Adresse muss eine vollständige Adresse sein \(https:\/\/…\)\.$/m],
+    ['calendar without a scheme', withFeed('www.tv-kessenich.de/termine'), /^Die Kalender-Adresse muss eine vollständige Adresse sein/m],
+  ];
+  for (const [what, body, want] of cases) {
+    const r = await validate({ body, number: 18, detect: what.startsWith('website') ? icsFound : neverDetect });
+    assert.equal(r.ok, false, what);
+    assert.equal(r.files, null, what);
+    assert.equal(r.problems.length, 1, `${what}: ${r.problems.join(' | ')}`);
+    assert.match(r.problems[0], want, what);
+    assert.doesNotMatch(r.comment, /user|pw@|bank\.example|foo|gro\.live|[\u0007\u200B\u202E]/, `${what}: the address is not echoed`);
+  }
+});
+
+test('addresses are stored as their parsed href', async () => {
+  const same = [
+    ['a bare origin gets its slash', withSite('https://www.tv-kessenich.de')],
+    ['scheme and host in lowercase', withSite('HTTPS://WWW.TV-Kessenich.de/')],
+    ['a webcal:// calendar is the https one', withFeed('webcal://www.tv-kessenich.de/termine.ics')],
+    ['the calendar host in lowercase', withFeed('https://WWW.tv-kessenich.de/termine.ics')],
+  ];
+  for (const [what, body] of same) {
+    const r = await validate({ body, number: 19, detect: icsFound });
+    assert.equal(r.ok, true, `${what}: ${r.problems.join(' | ')}`);
+    assert.equal(r.files[0].text, fx('new-club.json'), what);
+  }
+  const markup = await validate({ body: withSite(`${SITE}?a=<b>&c="d"`), number: 19, detect: icsFound });
+  assert.equal(markup.club.website, `${SITE}?a=%3Cb%3E&c=%22d%22`);
+  assert.ok(markup.files.every((f) => !f.text.includes('<b>')), 'no markup from the address in the pull request');
+  const path = await validate({ body: withSite(`${SITE}Verein/Über-uns`), number: 19, detect: icsFound });
+  assert.equal(path.club.website, `${SITE}Verein/%C3%9Cber-uns`, 'the path keeps its case');
+});
+
+test('names with invisible characters are refused and never echoed', async () => {
+  const invisible = (subject) => new RegExp(`^${subject} enthält unsichtbare Zeichen \\(Steuer- oder Formatzeichen\\) – bitte neu eintippen\\.$`, 'm');
+  const department = (parent) => fx('new-club.md').replace('Turnverein Kessenich 1898 e.V.', 'TV Kessenich Handball')
+    .replace('### Abteilung von\n\n_No response_', () => `### Abteilung von\n\n${parent}`);
+  const cases = [
+    ['a bidi override', withName('Turn\u202Everein Kessenich'), invisible('Der Vereinsname')],
+    ['a zero-width space', withName('Turnverein\u200B Kessenich'), invisible('Der Vereinsname')],
+    ['a soft hyphen', withName('Turn\u00ADverein Kessenich'), invisible('Der Vereinsname')],
+    ['a control character', withName('Turnverein \u0007Kessenich'), invisible('Der Vereinsname')],
+    ['a parent with a zero-width space', department('Turnverein\u200B Kessenich 1898'), invisible('Der Name unter „Abteilung von“')],
+  ];
+  for (const [what, body, want] of cases) {
+    const r = await validate({ body, number: 20, detect: icsFound });
+    assert.equal(r.ok, false, what);
+    assert.equal(r.files, null, what);
+    assert.match(r.problems.join('\n'), want, what);
+    assert.doesNotMatch(r.comment, /[\u0007\u00AD\u200B\u202E]/, what);
+  }
+  // A line break or a tab in a name was always folded to one space.
+  const folded = await validate({ body: withName('Turnverein\tKessenich 1898 e.V.'), number: 20, detect: icsFound });
+  assert.equal(folded.club.name, 'Turnverein Kessenich 1898 e.V.');
 });
 
 test('hostile input: injection attempts never become an entry and stay fenced in the comment', async () => {
