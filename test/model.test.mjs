@@ -91,6 +91,34 @@ test('title: feed furniture goes from both ends; the id and what is read from th
   assert.ok(long.title.startsWith('Wort') && long.title.endsWith('…') && long.title.length <= 200, 'clipped, then tidied');
 });
 
+test('a title can call the date off with a split verb, a noun or „Kein Training"', () => {
+  const status = (title) => asClub({ title }).status;
+  for (const t of ['Training fällt heute aus', 'Fällt wegen Hallensperrung aus', 'Training ausgefallen', 'Ausfall: Training', 'Trainingsausfall', 'Kein Training (Hallensperrung)']) {
+    assert.equal(status(t), 'cancelled', t);
+  }
+  for (const t of ['Training fällt heute nicht aus', 'Ausfallschritt-Workshop', 'Ausgefallene Kostüme gesucht', 'Der Vorhang fällt. Party aus Anlass des Jubiläums']) {
+    assert.equal(status(t), 'confirmed', t);
+  }
+});
+
+test('foreign text has an end: a place is cut, an endless link dropped, no character halved', () => {
+  const e = asClub({ location: 'x'.repeat(20_000), url: `https://x.example/${'a'.repeat(20_000)}` });
+  assert.equal(e.location.length, 300);
+  assert.equal(e.url, null);
+  assert.deepEqual(checkEvent(e, 'e'), []);
+  assert.notDeepEqual(checkEvent({ ...e, location: 'x'.repeat(301) }, 'e'), []);
+  assert.notDeepEqual(checkEvent({ ...e, url: `https://x.example/${'a'.repeat(2000)}` }, 'e'), []);
+  assert.equal(clip(`${'a'.repeat(198)}🏀🏀`, 200), `${'a'.repeat(198)}…`, 'the cut falls before the emoji, not inside it');
+});
+
+test('location: a part another one already says goes — as whole words, not as letters', () => {
+  const loc = (location) => asClub({ location }).location;
+  assert.equal(loc('Bonner Talweg 5, Bonn'), 'Bonner Talweg 5, Bonn');
+  assert.equal(loc('Bonner Straße 5, 53113, Bonn'), 'Bonner Straße 5, 53113 Bonn');
+  assert.equal(loc('Kölnstraße 250, Köln'), 'Kölnstraße 250, Köln');
+  assert.equal(loc('Sporthalle, 53113 Bonn, Bonn'), 'Sporthalle, 53113 Bonn');
+});
+
 test('location: geocoder tails go, with a hyphen or without', () => {
   assert.equal(asClub({ location: 'Schulzentrum Much, Fritz-Wilhelm-Straße, Nordrhein Westfalen' }).location, 'Schulzentrum Much, Fritz-Wilhelm-Straße');
   assert.equal(asClub({ location: 'Sportpark Nord, 53117, Bonn, Nordrhein-Westfalen, Deutschland' }).location, 'Sportpark Nord, 53117 Bonn');
@@ -233,16 +261,26 @@ test('sports: a keyword of 8 letters or more also counts inside a compound, a sh
   assert.deepEqual(sports('Kinderleichtathletik'), ['leichtathletik']);
   assert.deepEqual(sports('Unihockey für Kinder'), ['floorball'], '"hockey" is short: not inside Unihockey');
   assert.deepEqual(sports('Tischtennis-Turnier'), ['tischtennis'], 'nor "tennis" inside Tischtennis');
-  assert.deepEqual(sports('Kinderturnen'), ['sonstiges'], '"turnen" is short');
+  assert.deepEqual(sports('Kinderturnen'), ['turnen'], '"turnen" is short, but ends compounds of its own sport');
   assert.deepEqual(sports('Open Sunday für Kids'), ['sonstiges']);
   assert.deepEqual(sports('Jahreshauptversammlung'), ['sonstiges']);
   assert.deepEqual(asPlatform({ title: 'Bonner Schülertriathlon' }).sports, ['triathlon']);
-  // The line is drawn at 8 letters: "schwimm" and "kletter" (7) count at a word start only.
+  // The line is drawn at 8 letters; "schwimm", "kletter", "turnen" and "boulder" are named exceptions.
   const water = { ...club, sports: ['schwimmen', 'klettern', 'leichtathletik', 'radsport'] };
   const of = (title) => normalizeEvent(raw({ title }), { owner: water, kind: 'club', source: clubSource, ctx, window: WINDOW }).sports;
   assert.deepEqual(of('Schwimmfest der Jugend'), ['schwimmen']);
-  assert.deepEqual(of('Babyschwimmen'), ['sonstiges'], '7 letters: not inside a compound');
-  assert.deepEqual(of('Kinderklettern'), ['sonstiges']);
+  assert.deepEqual(of('Babyschwimmen'), ['schwimmen']);
+  assert.deepEqual(of('Kinderklettern'), ['klettern']);
+  // A run by any name, but not every word in -lauf or Lauf-.
+  assert.deepEqual(of('Bonner Silvesterlauf'), ['leichtathletik']);
+  assert.deepEqual(of('Firmenlauf'), ['leichtathletik']);
+  assert.deepEqual(of('Lauftreff'), ['leichtathletik']);
+  assert.deepEqual(of('Ablauf der Saison'), ['sonstiges']);
+  assert.deepEqual(of('Laufbahnberatung'), ['sonstiges']);
+  assert.deepEqual(of('Boxenstopp Fahrradwerkstatt'), ['radsport']);
+  assert.deepEqual(sports('Tisch-Tennis Turnier'), ['tischtennis'], 'written apart, still not tennis');
+  assert.deepEqual(sports('Table Tennis Open'), ['tischtennis']);
+  assert.deepEqual(sports('Walking Football'), ['fussball'], 'not athletics by "walking"');
   // "marathon" is long but names any long effort: at a word start only. Halbmarathon is a keyword of its own.
   assert.deepEqual(of('Bonn-Marathon'), ['leichtathletik']);
   assert.deepEqual(of('Bonner Halbmarathon'), ['leichtathletik']);
@@ -272,6 +310,15 @@ test('kind: from title and tags, else the source kind, else an event', () => {
   assert.equal(asPlatform({ title: 'Lauftreff am Rhein' }).kind, 'training');
 });
 
+test('kind: a bare „Spiel" in a pair of words, a briefing, a party and a social meeting are no match and no training', () => {
+  const kind = (title) => asClub({ title }).kind;
+  for (const t of ['Sport, Spiel und Spaß für Kinder', 'Spiel- und Sportfest', 'Kinderturnen: Spiel & Spaß', 'Spaß und Spiel', 'Zum Beispiel Yoga',
+    'Turnierbesprechung', 'Wettkampfbesprechung', 'Bundesliga-Party', 'Vereinstreff', 'Stammtisch / Treff']) {
+    assert.equal(kind(t), 'veranstaltung', t);
+  }
+  for (const t of ['Spiel', 'Spiel gegen TV Rheindorf', 'Heimspiel Herren', 'Olympische Spiele', 'BLOCKER friendlies Darmstadt']) assert.equal(kind(t), 'spiel', t);
+});
+
 test('home: the title marker, then a pairing, the club venue, Bonn, another postcode, a title place', () => {
   const rc = { venues: [{ name: 'Rugbyplatz Rheinaue', address: 'Martin-Luther-King-Str. 22, 53175 Bonn' }] };
   const spiel = (title, location = null, c = rc) => homeGame(title, location, c, 'spiel');
@@ -296,8 +343,16 @@ test('home: the title marker, then a pairing, the club venue, Bonn, another post
   const baskets = { name: 'Telekom Baskets Bonn', aliases: ['Telekom Baskets Bonn'] };
   assert.equal(spiel('EWE Baskets Oldenburg vs. Telekom Baskets Bonn - NETTO BBL Pokal', null, baskets), false, 'the first deciding separator');
   assert.equal(spiel('Telekom Baskets Bonn vs. Bnei Herzliya - Basketball Champions League', null, baskets), true);
+  assert.equal(spiel('3. Spieltag - Telekom Baskets Bonn - ALBA Berlin', null, baskets), true, 'a label before the pairing is no side');
+  assert.equal(spiel('3. Spieltag - ALBA Berlin - Telekom Baskets Bonn', null, baskets), false);
+  assert.equal(spiel('Pokal - Achtelfinale: Telekom Baskets Bonn - ALBA Berlin', null, baskets), true);
+  assert.equal(spiel('easyCredit BBL - Telekom Baskets Bonn vs. Hamburg Towers', null, baskets), true);
   assert.equal(spiel('Bonner SV Roleber - Bonner SV Roleber II', 'Halle, 53229 Bonn', roleber), true, 'both sides name it: the place decides');
   assert.equal(spiel('Blau-Weiss Bonn-TV Beuel', null, { name: 'Blau-Weiss Bonn' }), true, 'a hyphen inside the name splits in vain');
+  assert.equal(spiel('Pokalspiel in Runde 2'), null, 'a capitalised noun after „in" is no place');
+  assert.equal(spiel('Meisterschaft in Einzel und Doppel'), null);
+  assert.equal(spiel('Turnier in Präsenz'), null);
+  assert.equal(spiel('Liga vs. Köln', 'Bonner Talweg 5, Bonn'), true, 'the city survives a street that holds its name');
   // 3. one of the club's venues, even without the city
   assert.equal(spiel('Liga: Herren vs. Köln', 'Martin-Luther-King-Straße 22'), true);
   assert.equal(spiel('Liga: Herren vs. Köln', 'Martin-Luther-King-Straße 22', null), null, 'without the club nothing says');

@@ -156,6 +156,21 @@ test('all sources failed: the previous events stay unchanged', () => {
   assert.match(r.warnings.join(), /all 2 sources failed/);
 });
 
+test('all sources failed: status counts what is published, past the retention too; a source switched off loses its dates', () => {
+  const prev = {
+    events: [ev(A, 'x'), ev(B, 'y', { start: '2026-10-18T15:00:00+02:00' }), ev(P, 'p', { club: null, start: '2026-10-19T10:00:00+02:00' })],
+    status: { [A]: { state: 'error', since: '2026-10-01', count: 1 }, [B]: { state: 'ok', since: '2026-10-01', count: 1 }, [P]: { state: 'ok', since: '2026-10-01', count: 1 } },
+  };
+  const r = run([[A, { state: 'error', events: [], error: 'down' }], [B, { state: 'blocked', events: [], error: 'down' }], [P, { state: 'disabled', events: [] }]], prev, '2026-10-20');
+  assert.equal(r.allFailed, true);
+  assert.deepEqual(r.events.map((e) => e.source), [A, B], 'A is past its 7 days and stays all the same; the disabled platform goes');
+  assert.equal(r.status[A].count, 1);
+  assert.equal(r.status[B].count, 1);
+  assert.equal(r.status[P].count, 0);
+  assert.doesNotMatch(r.warnings.join(), /previous events dropped/);
+  assert.match(r.warnings.join(), /kept the previous 2 events/);
+});
+
 test('previous events outside the moved window are not carried over', () => {
   const prev = { events: [ev(A, 'old', { start: '2026-08-20T15:00:00+02:00' })], status: { [A]: { state: 'ok', since: '2026-08-01', count: 1 } } };
   const r = run([[A, { state: 'error', events: [], error: 'x' }], [B, { state: 'ok', events: [] }]], prev);
@@ -203,6 +218,30 @@ test('dedup keeps simultaneous departments, opponents and numbered teams separat
   assert.equal(dedupe([herren, damen, second, tt, otherSport], new Map()).dropped, 0);
   const same = match('kopie', 'k', 'SSF Dragons Bonn vs. Blau-Weiss 96 Schenefeld');
   assert.equal(dedupe([herren, same], new Map()).dropped, 1, 'the same pairing still merges across feed formatting');
+});
+
+test('dedup: a team number, an age group and the men\'s or women\'s side keep two dates apart', () => {
+  const owner = 'ssf-bonn';
+  const date = (source, id, title) => ev(`${owner}/${source}`, id, { club: owner, title });
+  const apart = (a, b) => dedupe([date('eins', 'a', a), date('zwei', 'b', b)], new Map()).dropped === 0;
+  assert.ok(apart('Herren 1 Training', 'Herren 2 Training'), 'tokens under three characters are no overlap, but they tell teams apart');
+  assert.ok(apart('Heimspiel U12', 'Heimspiel U14'));
+  assert.ok(apart('Training Herren', 'Training Damen'));
+  assert.ok(apart("Men's Training", "Women's Training"));
+  assert.ok(apart('SSF Dragons Bonn - Blau-Weiß 96 Schenefeld (1. FBL Herren, FD)', 'SSF Dragons Bonn - Blau-Weiß 96 Schenefeld (1. FBL Damen, FD)'));
+  assert.ok(!apart('Heimspiel Herren 1', 'Herren 1: Heimspiel'), 'the same team still merges');
+  assert.ok(!apart('Heimspiel gegen RK Heusenstamm', 'Herren: Heimspiel gegen RK Heusenstamm'), 'a side only one title names decides nothing');
+  assert.ok(!apart('Sommerfest 2026', 'Sommerfest'), 'a year is no team');
+});
+
+test('dedup: two league schedules of one club are two teams, whatever their titles', () => {
+  const herren = ev('bonner-sc/spiele-herren', 'h', { club: 'bonner-sc', title: 'Bonner SC - SV Bergisch Gladbach 09' });
+  const frauen = ev('bonner-sc/spiele-frauen', 'f', { club: 'bonner-sc', title: 'Bonner SC - SV Bergisch Gladbach 09' });
+  const calendar = ev('bonner-sc/termine', 'c', { club: 'bonner-sc', title: 'Bonner SC - SV Bergisch Gladbach 09' });
+  const kinds = new Map([['bonner-sc/spiele-herren', 'spiel'], ['bonner-sc/spiele-frauen', 'spiel']]);
+  assert.equal(dedupe([herren, frauen], new Map(), kinds).dropped, 0);
+  assert.equal(dedupe([herren, frauen], new Map()).dropped, 1, 'without the sources\' kinds the titles decide');
+  assert.equal(dedupe([calendar, herren], new Map([['bonner-sc/termine', 0]]), kinds).dropped, 1, 'the club calendar and a schedule still merge');
 });
 
 test('title tokens: folded, stop words and short tokens out', () => {

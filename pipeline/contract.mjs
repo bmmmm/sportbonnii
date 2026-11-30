@@ -13,6 +13,9 @@ export const STATES = ['ok', 'partial', 'error', 'blocked', 'disabled'];
 export const STATUSES = ['confirmed', 'cancelled'];
 export const MAX_TITLE = 200;
 export const MAX_DESCRIPTION = 400;
+/** Foreign text has an end: a place is cut at this length, a longer link is dropped. */
+export const MAX_LOCATION = 300;
+export const MAX_URL = 2000;
 // status.json validators (response headers kept verbatim for the next conditional request).
 export const MAX_ETAG = 200;
 export const MAX_LAST_MODIFIED = 64;
@@ -90,8 +93,8 @@ export function checkEvent(e, { sportIds, clubIds } = {}) {
     errs.push(`${at}: end must be null or a datetime not before start`);
   }
   if (e.timeUnknown && DATE.test(e.start) && e.end !== addDays(e.start, 1)) errs.push(`${at}: an unknown time must cover exactly one day`);
-  if (e.location !== null && (typeof e.location !== 'string' || e.location.trim() === '')) errs.push(`${at}: location must be text or null`);
-  if (e.url !== null && !isHttp(e.url)) errs.push(`${at}: url must be http(s) or null`);
+  if (e.location !== null && (typeof e.location !== 'string' || e.location.trim() === '' || e.location.length > MAX_LOCATION)) errs.push(`${at}: location must be null or 1–${MAX_LOCATION} characters`);
+  if (e.url !== null && (!isHttp(e.url) || e.url.length > MAX_URL)) errs.push(`${at}: url must be http(s) of at most ${MAX_URL} characters, or null`);
   if (e.description !== null && (typeof e.description !== 'string' || e.description === '' || e.description.length > MAX_DESCRIPTION)) errs.push(`${at}: description must be null or 1–${MAX_DESCRIPTION} characters`);
   if (typeof e.source !== 'string' || !SOURCE_KEY.test(e.source)) errs.push(`${at}: source must be "<owner>/<source>"`);
   if (!STATUSES.includes(e.status)) errs.push(`${at}: status must be ${STATUSES.join(' or ')}`);
