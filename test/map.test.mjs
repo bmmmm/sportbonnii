@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { project, unproject, visibleTiles, fitView, zoomView, eventVenue, mapPlaces, TILE_URL } from '../site/map.js';
+import { project, unproject, visibleTiles, fitView, zoomView, eventVenue, mapPlaces, fanOut, TILE_URL } from '../site/map.js';
 import { applyFilters, defaultState } from '../site/state.js';
 
 const json = (n) => JSON.parse(readFileSync(new URL(`./fixtures/site-data/${n}`, import.meta.url), 'utf8'));
@@ -108,4 +108,13 @@ test('places: venues of the clubs the filters leave, with their dates', () => {
   assert.deepEqual(mapPlaces(shown, clubs, { ...every, verein: 'bonn-gamecocks' }).places.map((p) => p.id), ['bonn-gamecocks/0', 'bonn-gamecocks/1']);
   const away = mapPlaces(applyFilters(events, { ...every, art: ['spiel'], ort: 'auswaerts' }, ctx), clubs, every);
   assert.deepEqual([away.places.reduce((n, p) => n + p.events.length, 0), away.elsewhere], [0, 1], 'away games are not pinned to a home venue');
+});
+
+test('markers on the very same spot fan out, centred on it, in list order', () => {
+  const a = { lat: 50.7, lon: 7.1 };
+  const b = { lat: 50.7, lon: 7.2 };
+  assert.deepEqual(fanOut([a, b, { ...a }]), [-8, 0, 8]);
+  assert.deepEqual(fanOut([a, a, b, a], 10), [-10, 0, 0, 10]);
+  assert.deepEqual(fanOut([a, b]), [0, 0], 'neighbours that merely lie close stay where they are');
+  assert.deepEqual(fanOut([]), []);
 });

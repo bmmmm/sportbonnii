@@ -77,6 +77,22 @@ export function zoomView(view, z, px, py, { width, height }) {
   return { z, cx: wx * k - px + width / 2, cy: wy * k - py + height / 2 };
 }
 
+/**
+ * Markers at the very same coordinates (two clubs, one ground) would hide each other:
+ * the x offset in px for each, in list order, the group centred on its point.
+ */
+export function fanOut(points, step = 16) {
+  const key = (p) => `${p.lat},${p.lon}`;
+  const total = new Map();
+  for (const p of points) total.set(key(p), (total.get(key(p)) ?? 0) + 1);
+  const nth = new Map();
+  return points.map((p) => {
+    const i = nth.get(key(p)) ?? 0;
+    nth.set(key(p), i + 1);
+    return (i - (total.get(key(p)) - 1) / 2) * step;
+  });
+}
+
 // --- the slippy map ----------------------------------------------------------------
 
 const translate = (node, x, y, k = 1) => node.style.setProperty('transform', `translate(${Math.round(x)}px, ${Math.round(y)}px)${k === 1 ? '' : ` scale(${k})`}`);
@@ -162,9 +178,11 @@ export function createMap(box, { onSelect }) {
     if (restack) tiles.prepend(...[...backdrop.keys()].sort((a, b) => near(a) - near(b)));
     for (const m of markers) {
       const p = project(m.lat, m.lon, view.z);
-      translate(m.node, p.x - left, p.y - top);
+      const x = p.x - left + m.dx;
+      const y = p.y - top;
+      translate(m.node, x, y);
       // A marker off the box is out of the tab order: focusing it would scroll the layers.
-      m.node.tabIndex = p.x >= left && p.x <= left + s.width && p.y >= top && p.y <= top + s.height ? 0 : -1;
+      m.node.tabIndex = x >= 0 && x <= s.width && y >= 0 && y <= s.height ? 0 : -1;
     }
     zin.disabled = view.z >= MAX_ZOOM;
     zout.disabled = view.z <= MIN_ZOOM;
@@ -247,7 +265,8 @@ export function createMap(box, { onSelect }) {
 
   return {
     setMarkers(list, { fit = false } = {}) {
-      markers = list.map((m) => {
+      const dx = fanOut(list);
+      markers = list.map((m, i) => {
         const b = el('button', 'map-marker', m.count ? String(m.count) : '');
         b.type = 'button';
         b.dataset.marker = m.id;
@@ -256,7 +275,7 @@ export function createMap(box, { onSelect }) {
         b.setAttribute('aria-pressed', String(Boolean(m.selected)));
         b.title = m.label;
         if (!m.count) b.classList.add('is-empty');
-        return { ...m, node: b };
+        return { ...m, node: b, dx: dx[i] };
       });
       pins.replaceChildren(...markers.map((m) => m.node));
       if (fit) fitPending = true;
@@ -293,6 +312,7 @@ export function mapPlaces(events, clubs, state) {
 
 /**
  * opts: { events (filtered), clubs, state, ctx, refYear, selected,
+ *   empty: () => Node (when the filters leave no date at all),
  *   onSelect(id | null), onClub(id) }. Returns the number of dates on the map.
  */
 export function renderMapView(box, opts) {
@@ -303,10 +323,18 @@ export function renderMapView(box, opts) {
     const canvas = el('div', 'map-box');
     const note = el('p', 'map-note');
     const panel = el('section', 'map-panel');
-    panel.setAttribute('aria-live', 'polite');
+    // Only a newly chosen venue's name is read out, by a status line that is always there (a live
+    // region that appears together with its text is often not announced); the head stays across renders.
+    const status = el('p', 'visually-hidden');
+    status.setAttribute('role', 'status');
+    const head = el('div', 'map-panel-head');
+    const title = el('h3', 'map-panel-title');
+    const where = el('p', 'map-panel-where');
+    head.append(title, where);
+    panel.append(status, head);
     const list = el('ul', 'map-list');
     box.replaceChildren(canvas, note, panel, list);
-    st = { map: createMap(canvas, { onSelect: (id) => st.onSelect(id) }), note, panel, list, key: null };
+    st = { map: createMap(canvas, { onSelect: (id) => st.onSelect(id) }), note, panel, status, head, title, where, list, key: null };
     // Club names in the panel (its own and the date cards') open that club's dates.
     panel.addEventListener('click', (ev) => {
       const b = ev.target.closest('[data-club]');
@@ -335,22 +363,22 @@ export function renderMapView(box, opts) {
   st.note.hidden = !st.note.textContent;
 
   const sel = places.find((p) => p.id === opts.selected);
+  // No date at all: the offer of the dates the filters hide stands in for the hint.
+  const none = opts.events.length ? null : opts.empty();
+  const body = [];
+  st.head.hidden = !sel;
+  const name = sel?.venue.name ?? '';
+  if (st.title.textContent !== name) st.status.textContent = st.title.textContent = name;
   if (!sel) {
-    st.panel.replaceChildren(el('p', 'map-hint', places.length ? 'Einen Ort auf der Karte oder in der Liste wählen, um seine Termine zu sehen.' : ''));
+    body.push(none ?? el('p', 'map-hint', places.length ? 'Einen Ort auf der Karte oder in der Liste wählen, um seine Termine zu sehen.' : ''));
   } else {
-    const head = el('div', 'map-panel-head');
-    head.append(el('h3', 'map-panel-title', sel.venue.name));
     const club = el('button', 'link-button', sel.club.name);
     club.type = 'button';
     club.dataset.club = sel.club.id;
-    const where = el('p', 'map-panel-where');
-    where.append(club);
-    if (sel.venue.address) where.append(document.createTextNode(` · ${sel.venue.address}`));
     const link = el('a', 'map-panel-osm', 'In OpenStreetMap öffnen');
     link.href = osmUrl(sel.venue);
     link.rel = 'noopener';
-    where.append(document.createTextNode(' · '), link);
-    head.append(where);
+    st.where.replaceChildren(club, ...(sel.venue.address ? [document.createTextNode(` · ${sel.venue.address}`)] : []), document.createTextNode(' · '), link);
     // The next dates, grouped by day like the table's cards.
     const dates = el('div', 'agenda map-dates');
     let list = null;
@@ -368,14 +396,16 @@ export function renderMapView(box, opts) {
       }
       list.append(card(e, ctx, opts.refYear));
     }
-    st.panel.replaceChildren(head, sel.events.length ? dates : el('p', 'map-hint', 'Hier stehen für diese Auswahl keine Termine an.'));
+    body.push(sel.events.length ? dates : none ?? el('p', 'map-hint', 'Hier stehen für diese Auswahl keine Termine an.'));
     if (sel.events.length > MAX_DATES) {
       const more = el('button', 'button button-quiet', `Alle Termine von ${sel.club.name} in der Tabelle`);
       more.type = 'button';
       more.dataset.club = sel.club.id;
-      st.panel.append(more);
+      body.push(more);
     }
   }
+  while (st.head.nextSibling) st.head.nextSibling.remove();
+  st.panel.append(...body);
 
   st.list.replaceChildren(...places.map((p) => {
     const b = el('button', 'map-list-item');

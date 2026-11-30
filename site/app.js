@@ -2,10 +2,10 @@
 // in the address hash by state.js; the visitor's filter choices also in store.js),
 // renders the views. DOM via createElement / textContent only.
 import { loadData } from './data.js';
-import { parseHash, formatHash, writeAddress, applyFilters, chipCounts, kindCounts, defaultState, fold, subscription } from './state.js';
+import { parseHash, formatHash, writeAddress, applyFilters, chipCounts, kindCounts, defaultState, fold, subscription, MAX_QUERY } from './state.js';
 import { loadChoices, remember } from './store.js';
 import { berlinToday, formatCheckedAt, monthOf, addDays, formatMonth } from './dates.js';
-import { renderTable, el, PAGE } from './table.js';
+import { renderTable, extendTable, setDetail, focusRow, el, PAGE } from './table.js';
 import { renderCalendar, eventsInMonth } from './calendar.js';
 import { renderClubs } from './clubs.js';
 import { renderMapView } from './map.js';
@@ -13,7 +13,6 @@ import { serializeFeed } from './ics.js';
 import { KINDS } from './kinds.js';
 
 const STALE_HOURS = 48;
-const MAX_QUERY = 100;
 const $ = (id) => document.getElementById(id);
 
 let data = null;
@@ -21,7 +20,8 @@ let ctx = null;
 let state = defaultState();
 const freshUi = () => ({ sort: { key: 'datum', dir: 1 }, limit: PAGE, allChips: false, day: null, focusDay: null, place: null, detail: null });
 const ui = freshUi();
-const VIEW_IDS = ['tabelle', 'kalender', 'karte', 'vereine'];
+/** The events the view lists: what its count says and the download carries. */
+let listed = [];
 
 function known() {
   return { sportIds: new Set(data.sports.map((s) => s.id)), clubIds: new Set(data.clubs.map((c) => c.id)) };
@@ -95,10 +95,11 @@ function renderChips(counts) {
     more.setAttribute('aria-expanded', String(ui.allChips));
     chips.push(more);
   }
-  // Keep focus on the chip a keyboard user just toggled.
-  const focused = document.activeElement?.dataset?.sport ?? (document.activeElement?.dataset?.more ? 'more' : null);
+  // Keep focus on the chip a keyboard user just toggled; a chip that folded away with its last date hands it to the toggle.
+  const active = box.contains(document.activeElement) ? document.activeElement : null;
+  const focused = active?.dataset.sport ? `[data-sport="${active.dataset.sport}"]` : active ? '[data-more]' : null;
   box.replaceChildren(...chips);
-  if (focused) box.querySelector(focused === 'more' ? '[data-more]' : `[data-sport="${focused}"]`)?.focus();
+  if (focused) (box.querySelector(focused) ?? box.querySelector('[data-more]') ?? box.querySelector('[data-sport]'))?.focus();
   $('sport-clear').hidden = state.sport.length === 0;
 }
 
@@ -117,7 +118,7 @@ function renderKindChips(counts) {
     b.setAttribute('aria-label', `${k.label}, ${n} ${n === 1 ? 'Termin' : 'Termine'}`);
     return b;
   });
-  const focused = document.activeElement?.dataset?.kind;
+  const focused = box.contains(document.activeElement) ? document.activeElement.dataset.kind : null;
   box.replaceChildren(...chips);
   if (focused) box.querySelector(`[data-kind="${focused}"]`)?.focus();
   $('kind-clear').hidden = state.art.length === 0;
@@ -170,11 +171,19 @@ function showUnfiltered(verein = state.verein) {
   $(switching ? `tab-${ansicht}` : 'result').focus();
 }
 
-function emptyState(message) {
+/** What the view would list with no filter but the club: the calendar's month, else every upcoming date. */
+function unfilteredCount() {
+  const only = { ...defaultState(), ...UNFILTERED, verein: state.verein };
+  if (state.ansicht === 'kalender') return eventsInMonth(applyFilters(data.events, only, ctx, { skipTime: true }), shownMonth()).length;
+  return applyFilters(data.events, only, ctx).length;
+}
+
+/** A view without dates (table, month, map): the message, how many dates the filters hide, and the way to them. */
+function emptyState(message = state.zeit === 'alle' ? 'Keine kommenden Termine für diese Auswahl.' : 'Keine Termine in diesem Zeitraum.') {
   const box = el('div', 'empty');
   box.append(el('p', 'empty-icon', '🏟️'), el('p', 'empty-title', message));
   // A feed nothing of which fits the filters (or which they misjudge) is never hidden without a word and a way back.
-  const all = applyFilters(data.events, { ...defaultState(), ...UNFILTERED, verein: state.verein }, ctx).length;
+  const all = unfilteredCount();
   if (all) box.append(el('p', 'empty-hidden', all === 1 ? '1 Termin ist durch Filter ausgeblendet.' : `${all} Termine sind durch Filter ausgeblendet.`));
   const hints = el('p', 'empty-actions');
   if (all) {
@@ -196,9 +205,12 @@ function emptyState(message) {
   return box;
 }
 
-function renderResult(n, suffix = '') {
+/** The count that heads the view. A live region: rewritten only when it says something new. */
+function renderResult(n, suffix = '', [one, many] = ['Termin', 'Termine']) {
   const box = $('result');
-  box.replaceChildren(el('b', null, n.toLocaleString('de-DE')), document.createTextNode(`${n === 1 ? ' Termin' : ' Termine'}${suffix}`));
+  const count = n.toLocaleString('de-DE');
+  const rest = ` ${n === 1 ? one : many}${suffix}`;
+  if (box.textContent !== count + rest) box.replaceChildren(el('b', null, count), document.createTextNode(rest));
 }
 
 /** The calendar month on screen: the hash's, else this month, clamped to the data window. */
@@ -213,14 +225,19 @@ function renderTabs() {
   for (const tab of document.querySelectorAll('[role="tab"]')) {
     const on = tab.dataset.view === state.ansicht;
     tab.setAttribute('aria-selected', String(on));
-    tab.tabIndex = on ? 0 : -1;
     $(`view-${tab.dataset.view}`).hidden = !on;
   }
+  roveTabs($(`tab-${state.ansicht}`));
   // The quick ranges belong to the list and the map; the calendar brings its own month.
   $('zeit-field').hidden = state.ansicht !== 'tabelle' && state.ansicht !== 'karte';
   // Clubs have no kind.
   $('kind-field').hidden = state.ansicht === 'vereine';
   $('ort-field').hidden = !showsGames();
+}
+
+/** One tab is in the tab order: the selected one, or the one the arrow keys moved the focus to. */
+function roveTabs(current) {
+  for (const tab of document.querySelectorAll('[role="tab"]')) tab.tabIndex = tab === current ? 0 : -1;
 }
 
 function render() {
@@ -246,17 +263,11 @@ function feedUrl(file, scheme = 'https') {
   return scheme === 'webcal' ? url.replace(/^https?:/, 'webcal:') : url;
 }
 
-/** The events the current view shows (for the download). */
-function shownEvents() {
-  if (state.ansicht === 'kalender') return eventsInMonth(applyFilters(data.events, state, ctx, { skipTime: true }), shownMonth());
-  return applyFilters(data.events, state, ctx);
-}
-
 function renderActions() {
   const box = $('view-actions');
   box.hidden = state.ansicht === 'vereine' || state.ansicht === 'karte';
   if (box.hidden) return;
-  const n = shownEvents().length;
+  const n = listed.length;
   $('download').disabled = n === 0;
   $('download').setAttribute('aria-label', `${n} angezeigte ${n === 1 ? 'Termin' : 'Termine'} als .ics herunterladen`);
   const sub = subscription(state, ctx);
@@ -283,7 +294,7 @@ function slug(text) {
 }
 
 function download() {
-  const events = shownEvents();
+  const events = listed;
   if (!events.length) return;
   const parts = [
     state.verein ? ctx.clubsById.get(state.verein)?.name : null,
@@ -335,21 +346,20 @@ function renderClubsView() {
     feedUrl,
     onShowClub(id) { showUnfiltered(id); },
   });
-  const box = $('result');
-  box.replaceChildren(el('b', null, String(shown)), document.createTextNode(shown === 1 ? ' Verein' : ' Vereine'));
+  renderResult(shown, '', ['Verein', 'Vereine']);
 }
 
 function renderTableView() {
-  const visible = applyFilters(data.events, state, ctx);
+  listed = applyFilters(data.events, state, ctx);
   renderChips(chipCounts(data.events, state, ctx));
   renderKindChips(kindCounts(data.events, state, ctx));
-  renderResult(visible.length);
-  renderTable($('table'), visible, {
+  renderResult(listed.length);
+  renderTable($('table'), listed, {
     ctx,
     sort: ui.sort,
     limit: ui.limit,
     refYear: Number(ctx.today.slice(0, 4)),
-    empty: () => emptyState(state.zeit === 'alle' ? 'Keine kommenden Termine für diese Auswahl.' : 'Keine Termine in diesem Zeitraum.'),
+    empty: emptyState,
     onSort(key) {
       ui.sort = ui.sort.key === key ? { key, dir: -ui.sort.dir } : { key, dir: 1 };
       render();
@@ -357,10 +367,19 @@ function renderTableView() {
     },
     detail: ui.detail,
     onClub(id) { showUnfiltered(id); },
-    onDetail(id) { ui.detail = ui.detail === id ? null : id; render(); },
+    onDetail(id) {
+      ui.detail = ui.detail === id ? null : id;
+      setDetail($('table'), ui.detail);
+    },
     onIcs(id) { downloadOne(id); },
     onPlace: showPlace,
-    onMore() { ui.limit += PAGE; render(); },
+    onMore() {
+      // The button goes with the click: the dates it brought stand where it stood, the first of them focused.
+      const first = ui.limit;
+      ui.limit += PAGE;
+      extendTable($('table'), ui.limit);
+      focusRow($('table'), first);
+    },
   });
 }
 
@@ -375,6 +394,7 @@ function renderMap() {
     ctx,
     refYear: Number(ctx.today.slice(0, 4)),
     selected: ui.place,
+    empty: emptyState,
     onSelect(id) { ui.place = id; render(); },
     onClub(id) { showUnfiltered(id); },
   });
@@ -385,9 +405,10 @@ function renderCalendarView() {
   const ym = shownMonth();
   const filtered = applyFilters(data.events, state, ctx, { skipTime: true });
   const inMonth = eventsInMonth(data.events, ym);
+  listed = eventsInMonth(filtered, ym);
   renderChips(chipCounts(inMonth, state, ctx, { skipTime: true }));
   renderKindChips(kindCounts(inMonth, state, ctx, { skipTime: true }));
-  renderResult(eventsInMonth(filtered, ym).length, ` im ${formatMonth(ym).split(' ')[0]}`);
+  renderResult(listed.length, ` im ${formatMonth(ym).split(' ')[0]}`);
   const focus = ui.focusDay;
   ui.focusDay = null;
   renderCalendar($('calendar'), {
@@ -398,6 +419,7 @@ function renderCalendarView() {
     focus,
     minMonth: monthOf(data.window.from),
     maxMonth: monthOf(addDays(data.window.to, -1)),
+    empty: () => emptyState('In diesem Monat stehen für diese Auswahl keine Termine an.'),
     onNavigate(next, focusDate) {
       ui.focusDay = focusDate ?? null;
       update({ monat: next === monthOf(ctx.today) ? '' : next });
@@ -424,6 +446,8 @@ function resetFilters() {
   const d = defaultState();
   choose({ sport: d.sport, art: d.art, ort: d.ort, verein: d.verein, q: d.q, zeit: d.zeit });
   $('f-q').value = '';
+  // The button hides itself (or its empty view is rebuilt): the count takes the focus.
+  $('result').focus();
 }
 
 // --- wiring ----------------------------------------------------------------------
@@ -436,14 +460,15 @@ function bind() {
     const id = b.dataset.sport;
     choose({ sport: state.sport.includes(id) ? state.sport.filter((s) => s !== id) : [...state.sport, id] });
   });
-  $('sport-clear').addEventListener('click', () => choose({ sport: [] }));
+  // The link hides itself once nothing is picked: its chips take the focus.
+  $('sport-clear').addEventListener('click', () => { choose({ sport: [] }); $('sport-chips').querySelector('button')?.focus(); });
   $('kind-chips').addEventListener('click', (e) => {
     const b = e.target.closest('[data-kind]');
     if (!b) return;
     const id = b.dataset.kind;
     choose({ art: state.art.includes(id) ? state.art.filter((k) => k !== id) : [...state.art, id] });
   });
-  $('kind-clear').addEventListener('click', () => choose({ art: [] }));
+  $('kind-clear').addEventListener('click', () => { choose({ art: [] }); $('kind-chips').querySelector('button')?.focus(); });
 
   const club = $('f-club');
   const byName = () => new Map(data.clubs.map((c) => [clubLabel(c).toLowerCase(), c.id]));
@@ -488,14 +513,29 @@ function bind() {
     const tab = e.target.closest('[role="tab"]');
     if (tab && tab.dataset.view !== state.ansicht) update({ ansicht: tab.dataset.view });
   });
+  // The arrow keys only move the focus: a tab opens on Enter, Space or a click, so passing the Karte loads no tile.
   tabs.addEventListener('keydown', (e) => {
-    const step = { ArrowRight: 1, ArrowLeft: -1, Home: -Infinity, End: Infinity }[e.key];
-    if (step === undefined) return;
+    const list = [...tabs.querySelectorAll('[role="tab"]')];
+    const i = list.indexOf(e.target);
+    const to = { ArrowRight: i + 1, ArrowLeft: i - 1, Home: 0, End: -1 }[e.key];
+    // With a modifier the keys are the browser's (Alt+← is Back).
+    if (i === -1 || to === undefined || e.altKey || e.ctrlKey || e.metaKey) return;
     e.preventDefault();
-    const i = VIEW_IDS.indexOf(state.ansicht);
-    const next = VIEW_IDS[Math.max(0, Math.min(VIEW_IDS.length - 1, Number.isFinite(step) ? (i + step + VIEW_IDS.length) % VIEW_IDS.length : step < 0 ? 0 : VIEW_IDS.length - 1))];
-    update({ ansicht: next });
-    $(`tab-${next}`).focus();
+    const next = list.at(to % list.length);
+    roveTabs(next);
+    next.focus();
+  });
+  // Left without a choice, the tab order returns to the selected tab.
+  tabs.addEventListener('focusout', (e) => { if (!tabs.contains(e.relatedTarget)) roveTabs($(`tab-${state.ansicht}`)); });
+
+  // „Quellen“ in the footer: the sources sit at the end of the club directory.
+  $('footer-sources').addEventListener('click', (e) => {
+    if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    e.preventDefault();
+    update({ ansicht: 'vereine' }, { push: true });
+    const head = $('quellen');
+    head.scrollIntoView();
+    head.focus({ preventScroll: true });
   });
 
   // The brand resets the page in place: a reload would load all data again and rebuild the page from blank.
@@ -528,6 +568,8 @@ async function main() {
     box.hidden = false;
     box.textContent = `Die Termine konnten nicht geladen werden (${err.message}). Bitte später noch einmal versuchen.`;
     $('checked').textContent = '';
+    // Nothing will be rendered: the room held for the first render goes.
+    document.body.classList.add('is-failed');
     return;
   }
   ctx = {

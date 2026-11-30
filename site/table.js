@@ -1,5 +1,5 @@
 // The table view: a sortable table on wide screens, day-grouped cards below
-// 640 px (both rendered, CSS picks one). DOM via createElement/textContent
+// 1000 px (both rendered, CSS picks one). DOM via createElement/textContent
 // only — every string here is foreign feed text. Every title opens a detail
 // row (a title with its own link gets a „Details“ button next to it); a place
 // that is one of the club's venues opens the map there.
@@ -93,14 +93,14 @@ function titleNode(e, detail = null) {
 }
 
 /** Sport pills: colour bar, emoji, label. Colour via CSSOM (CSP-safe). */
-export function sportPills(e, ctx, { compact = false } = {}) {
+export function sportPills(e, ctx) {
   const box = el('span', 'sport-pills');
   for (const id of e.sports) {
     const s = ctx.sportsById.get(id);
     const pill = el('span', 'sport-pill');
     pill.style.setProperty('--sport', s?.colour ?? '#787878');
     pill.append(el('span', 'emoji', s?.emoji ?? '🏅'));
-    pill.append(el('span', compact ? 'visually-hidden' : 'label', s?.label ?? id));
+    pill.append(el('span', 'label', s?.label ?? id));
     pill.title = s?.label ?? id;
     box.append(pill);
   }
@@ -167,6 +167,15 @@ function detailNode(e, ctx, refYear) {
   return box;
 }
 
+function detailRow(e, ctx, refYear, colSpan) {
+  const tr = el('tr', 'detail-row');
+  const td = el('td');
+  td.colSpan = colSpan;
+  td.append(detailNode(e, ctx, refYear));
+  tr.append(td);
+  return tr;
+}
+
 function clubNode(e, ctx) {
   if (!e.club) return el('span', 'muted', '–');
   const club = ctx.clubsById.get(e.club);
@@ -206,6 +215,12 @@ export function relativeDay(date, today) {
   return null;
 }
 
+/** The time; words in place of a clock time („ganztägig“, „Uhrzeit noch offen“) are marked for the stylesheet. */
+function timeNode(e) {
+  const text = formatTime(e);
+  return el('span', /^\d/.test(text) ? 'time' : 'time time-word', text);
+}
+
 function tableRow(e, ctx, { showDate, refYear, withPlace, detail }) {
   const tr = el('tr');
   if (e.status === 'cancelled') tr.classList.add('is-cancelled');
@@ -214,11 +229,12 @@ function tableRow(e, ctx, { showDate, refYear, withPlace, detail }) {
   if (showDate) {
     const rel = relativeDay(first, ctx.today);
     if (rel) date.append(el('span', 'rel', rel));
-    date.append(el('span', 'date', formatShortDate(first, refYear)));
     tr.classList.add('day-start');
   }
+  // A day's further rows show no date, but a screen reader still reads it in each.
+  date.append(el('span', showDate ? 'date' : 'date visually-hidden', formatShortDate(first, refYear)));
   const time = el('td', 'col-zeit');
-  time.append(el('span', 'time', formatTime(e)));
+  time.append(timeNode(e));
   const span = formatSpan(e, refYear);
   if (span) time.append(el('span', 'span', span));
   tr.append(date, time);
@@ -245,7 +261,7 @@ export function card(e, ctx, refYear, detail = null) {
   li.style.setProperty('--sport', ctx.sportsById.get(e.sports[0])?.colour ?? '#787878');
   const time = el('div', 'card-time');
   const [first, last] = eventDays(e);
-  if (e.allDay || !e.end || first !== last) time.append(el('span', 'time', formatTime(e)));
+  if (e.allDay || !e.end || first !== last) time.append(timeNode(e));
   else time.append(el('span', 'time', e.start.slice(11, 16)), el('span', 'until', `bis ${e.end.slice(11, 16)}`));
   const body = el('div', 'card-body');
   body.append(titleNode(e, detail));
@@ -284,6 +300,75 @@ function onClick(ev) {
 }
 
 /**
+ * Opens the detail of the shown event `id` (null: none) in place: its row and its
+ * card change, nothing is rebuilt, so the pressed toggle keeps the focus.
+ */
+export function setDetail(container, id) {
+  const st = bound.get(container);
+  st.opts = { ...st.opts, detail: id };
+  const { ctx, refYear } = st.opts;
+  for (const n of container.querySelectorAll('tr.detail-row, .card .detail')) n.remove();
+  for (const b of container.querySelectorAll('[data-detail][aria-expanded="true"]')) b.setAttribute('aria-expanded', 'false');
+  const e = st.byId.get(id);
+  if (!e) return;
+  for (const b of container.querySelectorAll('[data-detail]')) {
+    if (b.dataset.detail !== id) continue;
+    b.setAttribute('aria-expanded', 'true');
+    const tr = b.closest('tr');
+    if (tr) tr.after(detailRow(e, ctx, refYear, tr.children.length));
+    else b.closest('.card-body').append(detailNode(e, ctx, refYear));
+  }
+}
+
+/** Focuses the title or „Details“ button of the n-th date, in the table or the cards, whichever CSS shows. */
+export function focusRow(container, n) {
+  [container.querySelectorAll('tbody tr:not(.detail-row)')[n], container.querySelectorAll('.card')[n]]
+    .map((row) => row?.querySelector('[data-detail]')).find((b) => b?.getClientRects().length)?.focus();
+}
+
+/** Appends the dates from index `from` up to the limit, as rows and as cards, and renews the „Weitere“ box (st.more). */
+function fill(st, from) {
+  const { ctx, sort, limit, refYear, detail } = st.opts;
+  const byDate = sort.key === 'datum';
+  const day = (e) => eventDays(e)[0];
+  let lastDay = from ? day(st.sorted[from - 1]) : null;
+  for (const e of st.sorted.slice(from, limit)) {
+    const open = e.id === detail;
+    st.tbody.append(tableRow(e, ctx, { showDate: !byDate || day(e) !== lastDay, refYear, withPlace: st.withPlace, detail: { open } }));
+    if (open) st.tbody.append(detailRow(e, ctx, refYear, st.columns));
+    st.byId.set(e.id, e);
+    lastDay = day(e);
+  }
+
+  // Cards: always grouped by day in date order (sorting is a wide-screen tool).
+  lastDay = from ? day(st.dateOrder[from - 1]) : null;
+  let list = st.cards.lastElementChild;
+  for (const e of st.dateOrder.slice(from, limit)) {
+    if (day(e) !== lastDay) {
+      lastDay = day(e);
+      const h = el('h3', 'day-heading');
+      const rel = relativeDay(lastDay, ctx.today);
+      if (rel) h.append(el('span', 'rel', rel));
+      h.append(document.createTextNode(formatLongDate(lastDay)));
+      list = el('ul', 'card-list');
+      st.cards.append(h, list);
+    }
+    list.append(card(e, ctx, refYear, { open: e.id === detail }));
+    st.byId.set(e.id, e);
+  }
+
+  st.more?.remove();
+  st.more = null;
+  if (st.sorted.length > limit) {
+    const more = el('button', 'more', `Weitere ${Math.min(PAGE, st.sorted.length - limit)} anzeigen`);
+    more.type = 'button';
+    more.dataset.more = '1';
+    st.more = el('div', 'more-box');
+    st.more.append(el('p', 'more-note', `${limit} von ${st.sorted.length} Terminen angezeigt`), more);
+  }
+}
+
+/**
  * opts: { ctx, sort: {key, dir}, limit, refYear, empty: () => Node, detail: id | null,
  *   onSort(key), onClub(id), onDetail(id), onIcs(id), onPlace(placeId), onMore() }
  */
@@ -295,74 +380,50 @@ export function renderTable(container, events, opts) {
     container.addEventListener('click', onClick);
   }
   st.opts = opts;
-  const { ctx, sort, limit, refYear } = opts;
-  // The toggle a keyboard user just pressed keeps the focus across the rebuild (in the table or the cards, whichever shows).
+  st.events = events;
+  st.byId = new Map(); // the shown events, for setDetail
+  const { ctx, sort, limit } = opts;
+  // A rebuild under a focused toggle (Back, say) leaves the focus on it, in the table or the cards, whichever shows.
   const focusDetail = container.contains(document.activeElement) ? document.activeElement.dataset?.detail : undefined;
   if (!events.length) {
     container.replaceChildren(opts.empty());
     return;
   }
-  const sorted = sortEvents(events, sort, ctx);
-  const shown = sorted.slice(0, limit);
-  const byDate = sort.key === 'datum';
+  st.sorted = sortEvents(events, sort, ctx);
+  st.dateOrder = sort.key === 'datum' ? st.sorted : sortEvents(events, { key: 'datum', dir: 1 }, ctx);
 
   // A column nobody fills only costs width.
-  const withPlace = shown.some((e) => placeText(e, ctx));
-  const columns = withPlace ? COLUMNS : COLUMNS.filter((c) => c.key !== 'ort');
+  st.withPlace = st.sorted.slice(0, limit).some((e) => placeText(e, ctx));
+  const columns = st.withPlace ? COLUMNS : COLUMNS.filter((c) => c.key !== 'ort');
+  st.columns = columns.length;
   const table = el('table', 'events');
-  if (!withPlace) table.classList.add('no-place');
+  table.setAttribute('aria-label', 'Termine');
   const thead = el('thead');
   thead.append(headerRow(sort, columns));
-  const tbody = el('tbody');
-  let lastDay = null;
-  for (const e of shown) {
-    const day = eventDays(e)[0];
-    const open = e.id === opts.detail;
-    tbody.append(tableRow(e, ctx, { showDate: !byDate || day !== lastDay, refYear, withPlace, detail: { open } }));
-    if (open) {
-      const tr = el('tr', 'detail-row');
-      const td = el('td');
-      td.colSpan = columns.length;
-      td.append(detailNode(e, ctx, refYear));
-      tr.append(td);
-      tbody.append(tr);
-    }
-    lastDay = day;
-  }
-  table.append(thead, tbody);
+  st.tbody = el('tbody');
+  table.append(thead, st.tbody);
   const wrap = el('div', 'table-wrap');
   wrap.append(table);
-
-  // Cards: always grouped by day in date order (sorting is a wide-screen tool).
-  const cards = el('div', 'cards');
-  const dateOrder = byDate ? shown : sortEvents(events, { key: 'datum', dir: 1 }, ctx).slice(0, limit);
-  let list = null;
-  lastDay = null;
-  for (const e of dateOrder) {
-    const day = eventDays(e)[0];
-    if (day !== lastDay) {
-      const h = el('h3', 'day-heading');
-      const rel = relativeDay(day, ctx.today);
-      if (rel) h.append(el('span', 'rel', rel));
-      h.append(document.createTextNode(formatLongDate(day)));
-      cards.append(h);
-      list = el('ul', 'card-list');
-      cards.append(list);
-      lastDay = day;
-    }
-    list.append(card(e, ctx, refYear, { open: e.id === opts.detail }));
-  }
-
-  const parts = [wrap, cards];
-  if (sorted.length > limit) {
-    const more = el('button', 'more', `Weitere ${Math.min(PAGE, sorted.length - limit)} anzeigen`);
-    more.type = 'button';
-    more.dataset.more = '1';
-    const note = el('p', 'more-note', `${limit} von ${sorted.length} Terminen angezeigt`);
-    const box = el('div', 'more-box');
-    box.append(note, more);
-    parts.push(box);
-  }
-  container.replaceChildren(...parts);
+  st.cards = el('div', 'cards');
+  st.more = null;
+  fill(st, 0);
+  container.replaceChildren(wrap, st.cards, ...(st.more ? [st.more] : []));
   if (focusDetail) [...container.querySelectorAll('[data-detail]')].find((b) => b.dataset.detail === focusDetail && b.getClientRects().length)?.focus();
+}
+
+/**
+ * Shows the list last rendered up to `limit`: the further dates are appended and nothing
+ * shown is rebuilt, so the page stays where it is and every card keeps the height it has.
+ */
+export function extendTable(container, limit) {
+  const st = bound.get(container);
+  const from = st.opts.limit;
+  st.opts = { ...st.opts, limit };
+  // A first place among the further dates brings the column „Ort“: only then is everything rebuilt.
+  if (!st.withPlace && st.sorted.slice(from, limit).some((e) => placeText(e, st.opts.ctx))) {
+    renderTable(container, st.events, st.opts);
+    return;
+  }
+  fill(st, from);
+  if (st.more) container.append(st.more);
 }

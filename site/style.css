@@ -27,6 +27,7 @@
   --line: #d3dcd6;
   --line-soft: #e5ebe7;
   --line-strong: #b3bfb8;
+  --line-ctl: #7b8894;     /* the edge of a text field: 3:1 against sheet and floor */
   --ink: #13233a;          /* text, selection, primary action */
   --ink-2: #4a5a6e;
   --ink-3: #627081;
@@ -39,6 +40,7 @@
   --warn: #6e4a00;
   --warn-bg: #fff1c7;
   --cancel: #b3261e;
+  --shadow-pop: 0 14px 36px rgb(19 35 58 / 0.2);
   /* Court lines: the sports' own colours from registry/sports.json. */
   --ln-handball: #dc3b49;
   --ln-basketball: #c55810;
@@ -47,6 +49,8 @@
   --r-sheet: 18px;
   --r-card: 14px;
   --r-ctl: 10px;
+  --tap: 36px;             /* height of chips and segments; 44px under a coarse pointer */
+  --row-pad: 16px;         /* side padding of a day heading, a card and the calendar's list head */
   --font: "Archivo", system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   --wrap: 76rem;
   --gutter: max(20px, env(safe-area-inset-left));
@@ -61,6 +65,7 @@
     --line: #283644;
     --line-soft: #1f2c38;
     --line-strong: #3b4b5b;
+    --line-ctl: #6b7b8b;
     --ink: #e8eef4;
     --ink-2: #a8b5c3;
     --ink-3: #8090a0;
@@ -71,6 +76,7 @@
     --warn: #f5d38a;
     --warn-bg: #3a2f14;
     --cancel: #f2b8b5;
+    --shadow-pop: 0 14px 36px rgb(0 0 0 / 0.6);
     --ln-handball: #f0646f;
     --ln-basketball: #e9813b;
     --ln-volleyball: #d2a536;
@@ -157,7 +163,8 @@ button, input { font: inherit; color: inherit; }
   font-stretch: 62%; font-weight: 500; letter-spacing: -0.012em;
 }
 .brand-name b { font-weight: 900; }
-.tagline { margin: 14px 0 0; color: var(--ink-2); font-size: 1.06rem; text-wrap: balance; }
+/* The page's h1, set as text. */
+.tagline { margin: 14px 0 0; color: var(--ink-2); font-size: 1.06rem; font-weight: 400; text-wrap: balance; }
 .checked { margin: 6px 0 0; color: var(--ink-2); font-size: 0.86rem; }
 .checked time { color: var(--ink); font-weight: 650; }
 .checked-sources { margin-left: 0.8em; padding-left: 0.8em; border-left: 1px solid var(--line-strong); }
@@ -182,18 +189,21 @@ button, input { font: inherit; color: inherit; }
 /* --- filters: straight on the floor, labels in their own column ---------------------- */
 
 main { padding-block: 28px 56px; outline: none; }
+/* Until the first render the footer stays below the fold (404.html has no script, and its main no id);
+   a load that failed renders nothing and holds no room. */
+body:not(.is-ready):not(.is-failed) #main { min-height: 100vh; }
 
 .filters {
   display: grid; grid-template-columns: 8rem minmax(0, 1fr);
   gap: 12px 20px; align-items: start;
 }
 .kind-field, .ort-field { display: contents; }
-.chip-head { display: grid; justify-items: start; gap: 2px; padding-top: 6px; min-width: 0; }
+.chip-head { display: grid; justify-items: start; gap: 2px; padding-top: calc((var(--tap) - 1.5rem) / 2); min-width: 0; }
 .filter-title, .field-label, .field label {
   margin: 0; font-size: 1rem; font-weight: 750; font-stretch: 80%; line-height: 1.5; color: var(--ink);
 }
-.ort-field .field-label { padding-top: 8px; }
-.ort-field .segmented { justify-self: start; }
+.ort-field .field-label { padding-top: calc((var(--tap) - 1.5rem) / 2 + 2px); }
+.ort-field .segmented, .field-zeit .segmented { justify-self: start; }
 .link-button {
   border: 0; background: none; padding: 2px 0; cursor: pointer;
   color: var(--ink-2); font-size: 0.86rem; text-align: left;
@@ -201,11 +211,12 @@ main { padding-block: 28px 56px; outline: none; }
 }
 .link-button:hover { color: var(--ink); text-decoration-color: currentColor; }
 
-.chips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
+/* The row has its height before the chips arrive. */
+.chips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; min-height: var(--tap); }
 .chip {
   --sport: var(--ink-3);
   display: inline-flex; align-items: center; gap: 7px;
-  min-height: 36px; padding: 4px 6px 4px 10px;
+  min-height: var(--tap); padding: 4px 6px 4px 10px;
   border: 1px solid var(--line); border-radius: 999px;
   background: var(--sheet); color: var(--ink); cursor: pointer;
   font-size: 0.92rem; line-height: 1.2;
@@ -213,7 +224,8 @@ main { padding-block: 28px 56px; outline: none; }
 }
 .chip::before { content: ""; flex: none; width: 3px; height: 16px; border-radius: 2px; background: var(--sport); }
 .chip .emoji { font-size: 1rem; }
-.chip .count {
+/* The number on a chip and on a place in the map's list. */
+.count {
   min-width: 1.9em; padding: 2px 7px; border-radius: 999px;
   background: var(--sheet-2); color: var(--ink-2);
   font-size: 0.76rem; font-weight: 650; text-align: center;
@@ -221,10 +233,13 @@ main { padding-block: 28px 56px; outline: none; }
 .chip:hover { border-color: var(--line-strong); }
 .chip[aria-pressed="true"] { background: var(--ink); border-color: var(--ink); color: var(--on-ink); font-weight: 650; }
 .chip[aria-pressed="true"] .count { background: var(--on-ink); color: var(--ink); }
-.chip.is-empty { opacity: 0.5; }
-.chip.is-empty:hover, .chip.is-empty:focus-visible { opacity: 0.9; }
+/* Nothing to show right now, but still a button: it steps back onto the floor, its text stays readable. */
+.chip.is-empty { background: none; color: var(--ink-2); }
+.chip.is-empty .count { background: none; }
+.chip.is-empty::before { opacity: 0.5; }
+.chip.is-empty:hover, .chip.is-empty:focus-visible { background: var(--sheet); color: var(--ink); }
 .chip-more {
-  flex: none; min-height: 36px; padding: 4px 14px;
+  flex: none; min-height: var(--tap); padding: 4px 14px;
   border: 1px dashed var(--ink-3); border-radius: 999px;
   background: none; cursor: pointer; color: var(--ink-2); font-size: 0.9rem; white-space: nowrap;
 }
@@ -240,9 +255,10 @@ main { padding-block: 28px 56px; outline: none; }
 }
 .field { display: grid; gap: 6px; min-width: 0; }
 .input-wrap { position: relative; }
+/* As tall as a segmented track (--tap plus its 3px padding twice). */
 .input-wrap input {
-  width: 100%; min-height: 42px; padding: 8px 38px 8px 14px;
-  border: 1px solid var(--line-strong); border-radius: var(--r-ctl);
+  width: 100%; min-height: calc(var(--tap) + 6px); padding: 8px 38px 8px 14px;
+  border: 1px solid var(--line-ctl); border-radius: var(--r-ctl);
   background: var(--sheet);
 }
 .input-wrap input::placeholder { color: var(--ink-3); }
@@ -261,7 +277,7 @@ main { padding-block: 28px 56px; outline: none; }
   border-radius: calc(var(--r-ctl) + 3px); background: var(--floor-2);
 }
 .segmented button {
-  min-height: 36px; padding: 4px 14px; border: 0; border-radius: var(--r-ctl);
+  min-height: var(--tap); padding: 4px 14px; border: 0; border-radius: var(--r-ctl);
   background: none; cursor: pointer; white-space: nowrap; font-size: 0.92rem; color: var(--ink-2);
 }
 .segmented button:hover { color: var(--ink); background: color-mix(in srgb, var(--sheet) 60%, transparent); }
@@ -275,11 +291,11 @@ main { padding-block: 28px 56px; outline: none; }
   .filters { grid-template-columns: minmax(0, 1fr); gap: 8px; }
   .chip-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding-top: 0; }
   .kind-field .chip-head, .ort-field .field-label { margin-top: 10px; padding-top: 0; }
-  .chips { flex-wrap: nowrap; overflow-x: auto; margin-inline: -20px; padding: 2px 20px 6px; scrollbar-width: none; }
+  .chips { flex-wrap: nowrap; overflow-x: auto; margin-inline: -20px; padding: 2px 20px 6px; min-height: calc(var(--tap) + 8px); scrollbar-width: none; }
   .chip { flex: none; }
   .filter-row { grid-template-columns: minmax(0, 1fr); margin-top: 10px; }
   .segmented { display: flex; }
-  .ort-field .segmented { justify-self: stretch; }
+  .ort-field .segmented, .field-zeit .segmented { justify-self: stretch; }
   .segmented button { flex: 1; padding-inline: 6px; }
 }
 
@@ -302,7 +318,7 @@ main { padding-block: 28px 56px; outline: none; }
 .tabs [role="tab"][aria-selected="true"] { color: var(--ink); }
 .tabs [role="tab"][aria-selected="true"]::after { transform: none; }
 .result { margin: 0 0 4px; color: var(--ink-2); font-size: 0.95rem; }
-.result b, .result strong { color: var(--ink); font-weight: 750; }
+.result b { color: var(--ink); font-weight: 750; }
 #reset { margin-bottom: 4px; }
 .view-actions { margin-left: auto; display: flex; flex-wrap: wrap; gap: 8px; }
 
@@ -321,25 +337,20 @@ main { padding-block: 28px 56px; outline: none; }
 /* --- the sheet: table and cards -------------------------------------------------------- */
 
 .view {
+  --r-view: var(--r-sheet);
   background: var(--sheet);
   border: 1px solid var(--line);
-  border-radius: var(--r-sheet);
+  border-radius: var(--r-view);
 }
-.table-wrap { overflow-x: auto; border-radius: var(--r-sheet); }
-/* Wide enough for the table: fixed columns that fit, no scroll container, so
-   the header sticks to the viewport. Narrower screens scroll the table. */
-@media (min-width: 1000px) {
-  .table-wrap { overflow: visible; }
-  table.events { table-layout: fixed; }
-  table.events .col-datum { width: 8.8rem; min-width: 0; }
-  table.events .col-zeit { width: 8.6rem; }
-  table.events .col-sport { width: 9.5rem; }
-  table.events .col-verein { width: 12rem; min-width: 0; }
-  table.events .col-titel { min-width: 0; }
-  table.events .col-ort { width: 15rem; min-width: 0; }
-  table.events .col-titel, table.events .col-ort, table.events .col-verein { overflow-wrap: anywhere; }
+/* The table shows from 1000 px (cards below): fixed columns and no scroll
+   container, so the header sticks to the viewport. From 1180 px the columns
+   have their full width. Below, --lack (0 at 1180 px, 180px at 1000 px) takes
+   width from the columns and the cell padding, so "Termin" keeps its own. */
+table.events {
+  --lack: clamp(0px, 1180px - 100vw, 180px);
+  --cell-pad: calc(14px - var(--lack) / 30);
+  width: 100%; table-layout: fixed; border-collapse: separate; border-spacing: 0; font-size: 0.94rem;
 }
-table.events { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 0.94rem; }
 table.events th {
   position: sticky; top: 0; z-index: 1;
   background: var(--sheet); text-align: left; font-weight: 650; font-size: 0.84rem; color: var(--ink-2);
@@ -347,34 +358,40 @@ table.events th {
 }
 table.events th:first-child { border-top-left-radius: var(--r-sheet); }
 table.events th:last-child { border-top-right-radius: var(--r-sheet); }
-table.events th.col-zeit { padding: 14px 14px 10px; }
+table.events th.col-zeit { padding: 14px var(--cell-pad) 10px; }
 .sort {
   display: flex; align-items: center; gap: 6px; width: 100%;
-  padding: 14px 14px 10px; border: 0; background: none; cursor: pointer;
+  padding: 14px var(--cell-pad) 10px; border: 0; background: none; cursor: pointer;
   font-weight: 650; text-align: left; color: inherit;
 }
 .sort:hover { color: var(--ink); }
 .sort-mark { font-size: 0.72em; color: var(--ink-3); }
 th[aria-sort="ascending"], th[aria-sort="descending"] { color: var(--ink); }
 th[aria-sort="ascending"] .sort-mark, th[aria-sort="descending"] .sort-mark { color: var(--ink); }
-table.events td { padding: 12px 14px; vertical-align: top; border-bottom: 1px solid var(--line-soft); }
+table.events td { padding: 12px var(--cell-pad); vertical-align: top; border-bottom: 1px solid var(--line-soft); }
 table.events tr.day-start td { border-top: 1px solid var(--line-strong); }
 table.events tr:has(+ tr.day-start) td { border-bottom-color: transparent; }
 table.events tbody tr:first-child td { border-top: 0; }
 table.events tbody tr:last-child td { border-bottom: 0; }
 table.events tbody tr:hover td { background: var(--sheet-2); }
-.col-datum { white-space: nowrap; min-width: 9.5rem; }
+.col-datum { width: calc(8.8rem - var(--lack) * 0.15); white-space: nowrap; }
+.col-zeit { width: calc(8.6rem - var(--lack) * 0.16); }
+.col-sport { width: 9.5rem; }
+.col-verein { width: calc(12rem - var(--lack) * 0.2); overflow-wrap: anywhere; }
+.col-titel { overflow-wrap: anywhere; }
+.col-ort { width: calc(15rem - var(--lack) * 0.41); overflow-wrap: anywhere; color: var(--ink-2); font-size: 0.9rem; }
+/* Below the full width a date's year moves to a second line. */
+@media (max-width: 1179px) { .col-datum { white-space: normal; } }
 .col-datum .date { display: block; font-size: 1.04rem; font-weight: 750; font-stretch: 80%; line-height: 1.35; }
 .col-zeit .time { display: block; white-space: nowrap; font-weight: 550; }
+/* A time in words ("Uhrzeit noch offen") wraps where a clock time must not. */
+.col-zeit .time-word { white-space: normal; }
 .col-zeit .span { display: block; color: var(--ink-2); font-size: 0.82rem; white-space: normal; line-height: 1.35; margin-top: 2px; }
 .rel {
   display: inline-block; margin-bottom: 4px; padding: 1px 7px; border-radius: 4px;
   background: var(--signal); color: var(--on-signal); font-size: 0.72rem; font-weight: 750;
 }
 .day-heading .rel { margin: 0 8px 0 0; vertical-align: 2px; }
-.col-verein { min-width: 11rem; }
-.col-titel { min-width: 16rem; }
-.col-ort { color: var(--ink-2); min-width: 10rem; font-size: 0.9rem; }
 .title { font-weight: 650; }
 a.title { color: var(--ink); text-decoration: none; }
 a.title:hover { text-decoration: underline; text-decoration-color: var(--ink-3); }
@@ -385,7 +402,9 @@ a.title:hover { text-decoration: underline; text-decoration-color: var(--ink-3);
   color: var(--ink); text-decoration: underline dotted var(--ink-3); text-underline-offset: 0.22em;
 }
 .title-button:hover { text-decoration-style: solid; text-decoration-color: currentColor; }
-.detail-toggle { margin-left: 8px; font-size: 0.8rem; }
+/* In the title line the gap follows an element, so a badge or "Details" that wraps starts at the line's left edge. */
+.title-wrap > :not(:last-child) { margin-right: 8px; }
+.detail-toggle { font-size: 0.8rem; }
 .place-link { color: inherit; font-size: inherit; text-align: left; }
 .place-link:hover { color: var(--ink); }
 .detail-row td { background: var(--sheet-2); }
@@ -394,6 +413,7 @@ a.title:hover { text-decoration: underline; text-decoration-color: var(--ink-3);
 .detail-list { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 14px; margin: 0; font-size: 0.9rem; }
 .detail-list dt { color: var(--ink-2); }
 .detail-list dd { margin: 0; overflow-wrap: anywhere; }
+.detail-list .link-button { padding: 0; }
 .detail-desc { white-space: pre-line; }
 .desc {
   display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
@@ -401,7 +421,7 @@ a.title:hover { text-decoration: underline; text-decoration-color: var(--ink-3);
 }
 .is-cancelled .title, .is-cancelled .desc { color: var(--ink-2); }
 .badge {
-  display: inline-block; margin-left: 8px; padding: 0 7px; border-radius: 4px;
+  display: inline-block; padding: 0 7px; border-radius: 4px;
   font-size: 0.72rem; font-weight: 650; line-height: 1.6; vertical-align: 1px;
 }
 .badge-kind { background: var(--sheet-2); color: var(--ink-2); }
@@ -421,35 +441,42 @@ a.title:hover { text-decoration: underline; text-decoration-color: var(--ink-3);
 }
 .club-link:hover { text-decoration-color: currentColor; }
 
-/* cards below 640 px */
+/* cards below 1000 px; the calendar's and the map's date lists at every width */
 .cards { display: none; }
 .day-heading {
   position: sticky; top: 0; z-index: 1; margin: 0;
-  padding: 12px 16px 9px; background: var(--sheet);
+  padding: 12px var(--row-pad) 9px; background: var(--sheet);
   font-size: 1.06rem; font-weight: 750; font-stretch: 80%; border-bottom: 2px solid var(--ink);
 }
-.cards .day-heading:first-child { border-radius: var(--r-card) var(--r-card) 0 0; }
+.cards .day-heading:first-child { border-radius: var(--r-view) var(--r-view) 0 0; }
 .card-list { list-style: none; margin: 0; padding: 0; }
 .card {
   --sport: var(--ink-3);
   position: relative;
   display: grid; grid-template-columns: 4.4rem minmax(0, 1fr); gap: 12px;
-  padding: 14px 16px 14px 15px; border-bottom: 1px solid var(--line-soft);
+  padding: 14px var(--row-pad) 14px calc(var(--row-pad) - 1px); border-bottom: 1px solid var(--line-soft);
 }
+/* A long list lays out only the cards near the viewport; the others keep their place at an estimate until
+   measured: 84px of content from 515 px up, more the narrower the card (the measured mean: 139px at 390 px). */
+.card-list > .card { content-visibility: auto; contain-intrinsic-size: auto max(84px, 300px - 42vw); }
 .card::before {
   content: ""; position: absolute; left: 0; top: 12px; bottom: 12px;
   width: 3px; border-radius: 0 2px 2px 0; background: var(--sport);
 }
 .card-time { display: grid; align-content: start; gap: 1px; }
 .card-time .time { font-weight: 750; font-size: 1.02rem; font-stretch: 85%; }
+.card-time .time-word { font-size: 0.86rem; font-stretch: 80%; line-height: 1.3; padding-top: 2px; }
 .card-time .until { color: var(--ink-2); font-size: 0.82rem; }
-.card-body { min-width: 0; display: grid; gap: 5px; }
+/* A card clips what leaves it (content-visibility): a word longer than the line breaks instead. */
+.card-body { min-width: 0; display: grid; gap: 5px; overflow-wrap: anywhere; }
 .card-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; font-size: 0.88rem; }
 .card-place { color: var(--ink-2); font-size: 0.86rem; }
-@media (max-width: 640px) {
+@media (max-width: 999px) {
   .table-wrap { display: none; }
   .cards { display: block; }
-  .view { border-radius: var(--r-card); }
+}
+@media (max-width: 640px) {
+  .view { --r-view: var(--r-card); }
 }
 
 .more-box { display: grid; justify-items: center; gap: 10px; padding: 22px; border-top: 1px solid var(--line); }
@@ -470,21 +497,23 @@ a.title:hover { text-decoration: underline; text-decoration-color: var(--ink-3);
 
 /* --- calendar --------------------------------------------------------------------------- */
 
-.calendar { padding: 18px 20px 0; }
+/* --cal-pad: the calendar's side padding, which the grid and the list below it undo to reach the sheet's edges.
+   --cal-cell: a day cell's side padding, which a date running on from or into the next day undoes. */
+.calendar { --cal-pad: 20px; --cal-cell: 6px; padding: 18px var(--cal-pad) 0; }
 .cal-nav { display: flex; align-items: center; gap: 8px; margin-bottom: 14px; }
 .cal-title {
   margin: 0 8px; min-width: 10.5rem;
   font-size: 1.85rem; font-weight: 800; font-stretch: 68%; line-height: 1.1; letter-spacing: -0.005em;
 }
 .cal-step {
-  width: 40px; height: 40px; border: 1px solid var(--line-strong); border-radius: 50%;
+  flex: none; width: 40px; height: 40px; border: 1px solid var(--line-strong); border-radius: 50%;
   background: var(--sheet); cursor: pointer; font-size: 1.3rem; line-height: 1; color: var(--ink);
 }
 .cal-step:hover:not(:disabled) { border-color: var(--ink); }
 .cal-step:disabled { opacity: 0.35; cursor: default; }
 .cal-today { margin-left: auto; }
 .cal-today:disabled { opacity: 0.45; cursor: default; }
-.cal-grid-wrap { margin-inline: -20px; border-top: 2px solid var(--ink); }
+.cal-grid-wrap { margin-inline: calc(-1 * var(--cal-pad)); border-top: 2px solid var(--ink); }
 .cal-grid { width: 100%; border-collapse: collapse; table-layout: fixed; }
 .cal-grid th {
   padding: 9px 0 7px 10px; font-size: 0.84rem; font-weight: 650; color: var(--ink-2); text-align: left;
@@ -496,7 +525,7 @@ a.title:hover { text-decoration: underline; text-decoration-color: var(--ink-3);
 .cal-grid td:nth-child(6), .cal-grid td:nth-child(7) { background: var(--sheet-2); }
 .cal-day {
   display: flex; flex-direction: column; align-items: stretch; gap: 3px;
-  width: 100%; height: 100%; min-height: 7.4rem; padding: 6px 6px 8px;
+  width: 100%; height: 100%; min-height: 7.4rem; padding: 6px var(--cal-cell) 8px;
   border: 0; background: none; cursor: pointer; text-align: left; color: var(--ink);
 }
 .cal-day:hover { background: color-mix(in srgb, var(--ink) 4%, transparent); }
@@ -510,7 +539,9 @@ a.title:hover { text-decoration: underline; text-decoration-color: var(--ink-3);
 .cal-day.past:not(.today) .cal-num { color: var(--ink-2); font-weight: 500; }
 .cal-day.today .cal-num { background: var(--signal); color: var(--on-signal); font-weight: 800; }
 .cal-day.selected { background: color-mix(in srgb, var(--ink) 5%, transparent); box-shadow: inset 0 0 0 2px var(--ink); }
-.cal-day.out .cal-evs { opacity: 0.6; }
+.cal-day.out .cal-evs { opacity: 0.7; }
+/* Faded with its chips, the count still has to be read: from the full ink it keeps 4.5:1. */
+.cal-day.out .cal-more { color: var(--ink); }
 .cal-evs { display: grid; gap: 3px; min-width: 0; }
 .cal-ev {
   --sport: var(--ink-3);
@@ -525,23 +556,23 @@ a.title:hover { text-decoration: underline; text-decoration-color: var(--ink-3);
 /* Matches stand out, trainings step back: a lighter tint and a dotted line. */
 .cal-ev-spiel .cal-ev-title { font-weight: 650; }
 .cal-ev-training { border-left-style: dotted; background: color-mix(in srgb, var(--sport) 5%, var(--sheet)); }
-.cal-ev.is-span.cont-left { border-left-style: dashed; border-top-left-radius: 0; border-bottom-left-radius: 0; margin-left: -6px; padding-left: 9px; }
-.cal-ev.is-span.cont-right { border-top-right-radius: 0; border-bottom-right-radius: 0; margin-right: -6px; }
+.cal-ev.is-span.cont-left { border-left-style: dashed; border-top-left-radius: 0; border-bottom-left-radius: 0; margin-left: calc(-1 * var(--cal-cell)); padding-left: calc(var(--cal-cell) + 3px); }
+.cal-ev.is-span.cont-right { border-top-right-radius: 0; border-bottom-right-radius: 0; margin-right: calc(-1 * var(--cal-cell)); }
 .cal-more { padding-left: 6px; font-size: 0.72rem; font-weight: 650; color: var(--ink-2); }
 .cal-dots { display: none; }
-.cal-list { margin-inline: -20px; border-top: 1px solid var(--line); }
-.cal-list-head { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 12px; padding: 16px 20px 10px; }
+.cal-list { margin-inline: calc(-1 * var(--cal-pad)); border-top: 1px solid var(--line); }
+.cal-list-head { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 12px; padding: 16px var(--row-pad) 10px; }
 .cal-list-title { margin: 0; font-size: 1.3rem; font-weight: 800; font-stretch: 72%; }
 .cal-list-count { color: var(--ink-2); font-size: 0.9rem; }
 .cal-list-head .link-button { margin-left: auto; }
-.cal-none { margin: 0; padding: 4px 20px 22px; color: var(--ink-2); }
-.agenda .day-heading { top: 0; }
+.cal-none { margin: 0; padding: 4px var(--row-pad) 22px; color: var(--ink-2); }
 .agenda .card-list:last-child .card:last-child { border-bottom: 0; }
 
 @media (max-width: 640px) {
-  .calendar { padding: 12px 12px 0; }
-  .cal-grid-wrap, .cal-list { margin-inline: -12px; }
-  .cal-title { font-size: 1.45rem; min-width: 0; }
+  .calendar { --cal-pad: 12px; padding-top: 12px; }
+  /* Tight, so a month's name keeps its room (two lines for the long ones) beside two 44 px steps. */
+  .cal-nav { gap: 6px; }
+  .cal-title { margin: 0 2px; font-size: 1.45rem; min-width: 0; }
   .cal-step { width: 36px; height: 36px; }
   .cal-grid th { text-align: center; padding-left: 0; font-size: 0.74rem; }
   .cal-grid td { height: auto; }
@@ -550,7 +581,6 @@ a.title:hover { text-decoration: underline; text-decoration-color: var(--ink-3);
   .cal-evs { display: none; }
   .cal-dots { display: flex; justify-content: center; gap: 2px; min-height: 6px; }
   .cal-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--sport); }
-  .cal-list-head { padding-inline: 12px; }
 }
 
 /* --- feeds: download + subscribe ------------------------------------------------------- */
@@ -565,18 +595,20 @@ a.title:hover { text-decoration: underline; text-decoration-color: var(--ink-3);
   position: absolute; right: 0; top: calc(100% + 8px); z-index: 5;
   width: min(23rem, calc(100vw - 40px)); display: grid; gap: 8px;
   padding: 16px; border: 1px solid var(--line); border-radius: var(--r-card);
-  background: var(--sheet); box-shadow: 0 14px 36px rgb(19 35 58 / 0.2);
+  background: var(--sheet); box-shadow: var(--shadow-pop);
 }
 .subscribe-title { margin: 0; font-size: 1.1rem; font-weight: 800; font-stretch: 80%; }
 .subscribe-text, .subscribe-hint { margin: 0; color: var(--ink-2); font-size: 0.88rem; }
 .subscribe-label { margin-top: 4px; font-size: 0.82rem; font-weight: 650; color: var(--ink-2); }
 .subscribe-panel input {
-  width: 100%; min-height: 38px; padding: 6px 10px; border: 1px solid var(--line-strong);
+  width: 100%; min-height: 38px; padding: 6px 10px; border: 1px solid var(--line-ctl);
   border-radius: var(--r-ctl); background: var(--sheet-2); font-size: 0.82rem;
 }
+/* Narrow: the buttons take a row of their own and the panel spans it. */
 @media (max-width: 640px) {
-  .view-actions { margin-left: 0; width: 100%; }
-  .subscribe-panel { left: auto; right: 0; }
+  .view-actions { position: relative; margin-left: 0; width: 100%; }
+  .subscribe { position: static; }
+  .subscribe-panel { left: 0; right: 0; width: auto; }
 }
 
 /* --- clubs: one lane per sport ------------------------------------------------------- */
@@ -610,7 +642,7 @@ a.title:hover { text-decoration: underline; text-decoration-color: var(--ink-3);
 .club-venues { display: grid; gap: 2px; margin: 0; padding: 0; list-style: none; font-size: 0.86rem; }
 .club-venue { overflow-wrap: anywhere; }
 .club-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px; }
-.club-actions .button { min-height: 36px; padding: 4px 12px; font-size: 0.86rem; }
+.club-actions .button { min-height: var(--tap); padding: 4px 12px; font-size: 0.86rem; }
 .state { display: inline-flex; align-items: center; gap: 6px; font-weight: 650; font-size: 0.86rem; }
 .state::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--ink-3); }
 .state-ok::before { background: #2e9b57; }
@@ -643,10 +675,6 @@ table.sources .num { text-align: right; }
 .impressum address { font-style: normal; margin: 8px 0 0; line-height: 1.5; }
 .impressum-note { max-width: 40rem; color: var(--ink-2); font-size: 0.88rem; }
 
-@media (prefers-reduced-motion: reduce) {
-  * { transition: none !important; scroll-behavior: auto !important; }
-}
-
 /* --- map ----------------------------------------------------------------------------- */
 
 .map-view { display: grid; gap: 12px; }
@@ -657,16 +685,24 @@ table.sources .num { text-align: right; }
 }
 .map:active { cursor: grabbing; }
 .map-tiles, .map-markers { position: absolute; inset: 0; }
+/* Tiles stay light in dark mode: what lies on them keeps the light scheme's focus ring and a dark pressed ring. */
+.map-markers, .map-zoom, .map-attrib { --focus: #1d4ed8; }
 .map-tile { position: absolute; left: 0; top: 0; width: 256px; height: 256px; max-width: none; pointer-events: none; transform-origin: 0 0; }
 .map-marker {
   --sport: var(--ink);
   position: absolute; left: 0; top: 0; width: 30px; height: 30px; margin: -15px 0 0 -15px; padding: 0;
-  border: 2px solid #fff; border-radius: 50%; background: var(--sport); color: #fff;
+  /* Darkened a little, so the white count has 4.5:1 on every sport colour. */
+  border: 2px solid #fff; border-radius: 50%; background: color-mix(in srgb, var(--sport) 85%, #000); color: #fff;
   font: 700 0.8rem/1 var(--font); cursor: pointer; box-shadow: 0 1px 4px rgb(19 35 58 / 0.45);
 }
 .map-marker.is-empty { width: 18px; height: 18px; margin: -9px 0 0 -9px; opacity: 0.7; }
-/* Tiles stay light in dark mode, so the pressed ring stays dark ink. */
-.map-marker[aria-pressed="true"] { z-index: 1; outline: 3px solid #13233a; outline-offset: 1px; }
+/* The pressed ring is a shadow, which leaves the outline to the focus ring around it. */
+.map-marker[aria-pressed="true"] { z-index: 1; box-shadow: 0 0 0 3px #13233a, 0 1px 4px rgb(19 35 58 / 0.45); }
+.map-marker[aria-pressed="true"]:focus-visible { outline-offset: 5px; }
+/* Forced colours drop shadows: there the pressed marker has a heavier border in the highlight colour. */
+@media (forced-colors: active) {
+  .map-marker[aria-pressed="true"] { border: 4px solid Highlight; }
+}
 .map-zoom { position: absolute; top: 10px; right: 10px; z-index: 2; display: grid; gap: 4px; }
 .map-zoom button {
   width: 38px; height: 38px; border: 1px solid var(--line-strong); border-radius: var(--r-ctl);
@@ -679,31 +715,62 @@ table.sources .num { text-align: right; }
 }
 .map-attrib a { color: #13233a; }
 .map-note, .map-privacy, .map-hint { margin: 0; color: var(--ink-2); font-size: 0.88rem; }
+.map-privacy { margin-top: 12px; }
 .map-panel { padding: 14px 16px; border: 1px solid var(--line); border-radius: var(--r-card); background: var(--sheet); }
-.map-panel-title { margin: 0 0 4px; font-size: 1.3rem; font-weight: 800; font-stretch: 75%; }
+.map-panel-title { margin: 0 0 4px; font-size: 1.3rem; font-weight: 800; font-stretch: 72%; }
 .map-panel-where { margin: 0 0 10px; color: var(--ink-2); font-size: 0.9rem; overflow-wrap: anywhere; }
 .map-dates { margin-bottom: 10px; }
 .map-list { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; list-style: none; }
 .map-list-item {
   --sport: var(--ink-3);
-  display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 4px 10px;
+  display: inline-flex; align-items: center; gap: 6px; min-height: var(--tap); padding: 4px 10px;
   border: 1px solid var(--line); border-left: 4px solid var(--sport); border-radius: var(--r-ctl);
   background: var(--sheet); cursor: pointer; font-size: 0.9rem; text-align: left;
 }
 .map-list-item:hover { border-top-color: var(--line-strong); border-right-color: var(--line-strong); border-bottom-color: var(--line-strong); }
 .map-list-item[aria-pressed="true"] { background: var(--sheet-2); box-shadow: inset 0 0 0 1px var(--ink); font-weight: 650; }
 .map-list-club { color: var(--ink-2); }
-.map-list-item .count {
-  min-width: 1.6em; padding: 1px 6px; border-radius: 999px; background: var(--sheet-2);
-  color: var(--ink-2); font-size: 0.78rem; font-weight: 600; text-align: center;
-}
+.map-list-item[aria-pressed="true"] .count { background: var(--sheet); }
 @media (max-width: 640px) {
   .map { height: 60vh; min-height: 280px; }
+  /* One place per row, every count at the right edge. */
+  .map-list { display: grid; }
+  .map-list-item { display: flex; width: 100%; }
+  .map-list-item .count { margin-left: auto; }
 }
 
+/* The narrowest phones (320 px): the tabs and the segments give up air rather than push the page sideways,
+   and the calendar's „Heute“ takes a row of its own rather than a step covering the month's name. */
+@media (max-width: 359px) {
+  .tabs { gap: 14px; }
+  .tabs [role="tab"] { font-size: 1.2rem; }
+  .segmented button { padding-inline: 3px; font-size: 0.8rem; }
+  .cal-nav { flex-wrap: wrap; }
+  .cal-title { min-width: min-content; }
+}
+
+/* --- touch, motion, print ------------------------------------------------------------- */
+
+/* A finger needs 44 px: the controls that are smaller for a mouse grow. */
+@media (pointer: coarse) {
+  :root { --tap: 44px; }
+  .cal-step, .map-zoom button { width: var(--tap); height: var(--tap); }
+  /* "Details" is the only way to a linked title's detail: a larger hit area that stops short of the
+     title above (4.6 px away in the table), the club below (5 px) and the title's end beside it (8 px). */
+  .detail-toggle { position: relative; }
+  .detail-toggle::after { content: ""; position: absolute; inset: -4px -7px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * { transition: none !important; scroll-behavior: auto !important; }
+}
+
+/* Paper gets the cards: they fit any page width. */
 @media print {
-  .filters, .view-bar, .site-footer, .more-box, .skip, .map-box, .court { display: none !important; }
+  .filters, .view-bar, .site-footer, .more-box, .skip, .map-box, .court, .detail-toggle { display: none !important; }
   .view, .site-header { border: 0; background: none; }
-  .table-wrap { display: block !important; }
-  .cards { display: none !important; }
+  .table-wrap { display: none !important; }
+  .cards { display: block !important; }
+  .day-heading { position: static; }
+  .card-list > .card { content-visibility: visible; }
 }
