@@ -9,7 +9,7 @@
 // (tidyTitle), the source's `exclude` list, sports
 // from tagMap / keywords / club, the club from the owner or an alias, and the
 // kind (match, training, event) from title and tags, for a match whether
-// it is a home game, and the youth age classes a title or tag names.
+// it is a home game, and the youth age classes its title names.
 import { createHash } from 'node:crypto';
 import { MAX_TITLE, MAX_DESCRIPTION, MAX_LOCATION, MAX_URL } from './contract.mjs';
 import { toBerlinIso, berlinDate, addDays, berlinMidnight } from './tz.mjs';
@@ -158,33 +158,54 @@ export function eventKind(title, tags = [], source = null) {
 }
 
 // A pairing "Home - Away" / "Home vs. Away" / "Home : Away"; league feeds write the host first.
-const PAIR_SEP = /\s(?:[-–—:]|vs\.?)\s/g;
-const BARE_HYPHEN = /(?<=[\p{L}\p{N}.])-(?=\p{L})/gu;
+// Read on the title as written (the age classes need its capitals), so "VS" is matched as such.
+const PAIR_SEP = /\s(?:[-–—:]|vs\.?)\s/gi;
+const BARE_HYPHEN = /(?<=[\p{L}\p{M}\p{N}.])-(?=\p{L})/gu;
 // What a feed puts before or after the pairing: the matchday, the round, the competition.
 const PAIR_LABEL = /spieltag|pokal|liga|league|finale|runde|cup|bbl|meisterschaft|play-?off|testspiel|freundschaftsspiel/;
 
 /**
- * The club's side in a pairing title: true when only the part before a
- * separator names the club (its name or an alias), false when only the part
- * after it does, null when no split decides. Spaced separators are tried
- * first; without one, a bare hyphen between two names ("Bonner SV
- * Roleber-Telekom Baskets Bonn 5"), so "Blau-Weiss Bonn" is split in vain.
+ * The pairing a title holds, or null: `sides` — the two halves as written,
+ * split where only one of them names the club (its name or an alias) —,
+ * `own` — the index of the club's half —, `labels` — what stands before or
+ * after the pairing ("3. Spieltag - Bonner SC - Fortuna Köln", "A vs. B -
+ * easyCredit BBL": a label at either end is no side). A title with a spaced
+ * separator that no split decides is a pairing without sides (`own` null).
+ * Without a spaced separator a bare hyphen between two names is tried
+ * ("Bonner SV Roleber-Telekom Baskets Bonn 5"), so "Blau-Weiss Bonn" is
+ * split in vain — and is no pairing.
  */
-function pairingSide(title, club) {
+function pairingOf(title, club) {
   const names = [club?.name, ...(club?.aliases ?? [])].filter(Boolean).map(fold);
+  const named = (s) => names.some((n) => hasWhole(fold(s), n));
+  const parts = title.split(PAIR_SEP);
+  const labels = [];
+  const label = (s) => PAIR_LABEL.test(fold(s)) && !named(s);
+  while (parts.length > 2 && label(parts[0])) labels.push(parts.shift());
+  while (parts.length > 2 && label(parts.at(-1))) labels.push(parts.pop());
+  const decided = (sides) => {
+    const before = named(sides[0]);
+    return before !== named(sides[1]) ? { sides, own: before ? 0 : 1, labels } : null;
+  };
+  if (parts.length > 1) {
+    for (let i = 1; names.length && i < parts.length; i++) {
+      const found = decided([parts.slice(0, i).join(' - '), parts.slice(i).join(' - ')]);
+      if (found) return found;
+    }
+    return { sides: null, own: null, labels };
+  }
   if (!names.length) return null;
-  const named = (s) => names.some((n) => hasWhole(s, n));
-  // "3. Spieltag - Bonner SC - Fortuna Köln", "A vs. B - easyCredit BBL": a label at either end is no side.
-  const parts = fold(title).split(PAIR_SEP);
-  while (parts.length > 2 && PAIR_LABEL.test(parts[0]) && !named(parts[0])) parts.shift();
-  while (parts.length > 2 && PAIR_LABEL.test(parts.at(-1)) && !named(parts.at(-1))) parts.pop();
-  const t = parts.join(' - ');
-  const spaced = [...t.matchAll(PAIR_SEP)];
-  for (const m of spaced.length ? spaced : [...t.matchAll(BARE_HYPHEN)]) {
-    const before = named(t.slice(0, m.index));
-    if (before !== named(t.slice(m.index + m[0].length))) return before;
+  for (const m of parts[0].matchAll(BARE_HYPHEN)) {
+    const found = decided([parts[0].slice(0, m.index), parts[0].slice(m.index + 1)]);
+    if (found) return found;
   }
   return null;
+}
+
+/** The club's side in a pairing title: true when it is named first, false when second, null when no split decides. */
+function pairingSide(title, club) {
+  const own = pairingOf(title, club)?.own ?? null;
+  return own === null ? null : own === 0;
 }
 
 /**
@@ -366,15 +387,18 @@ export function tidyTitle(title) {
 // --- age classes ----------------------------------------------------------------
 //
 // Youth teams are named differently by every sport and feed: football and handball by letter ("A-Jugend",
-// "E1-Junioren", "mC2", "wJB"), rugby and basketball by the under-age number ("U12", "U15W", "U6-U14"), click-TT
-// by its league code ("J15-2BL": Jugend under 15). One class holds two years, as the letters do: A = U18/U19,
-// B = U16/U17 … G = U6/U7 (site/kinds.js AGES). Youth without a readable class ("Jugendtraining", "Open Sunday
-// für Kids") is `nachwuchs`. Adults carry nothing — a date without an age is the general case.
-// All of it is read with the title's own capitals: folded, "Ü40" would be an under-age class, and click-TT's
-// adult codes ("E1BL": Erwachsene) must not meet football's E-Jugend.
+// "E1-Junioren", "mC2", "wJB"), rugby, basketball and hockey by the under-age number ("U12", "U15W", "wU14",
+// "U6-U14"), click-TT by its league code ("J15-2BL": Jugend under 15). One class holds two years, as the letters
+// do: A = U18/U19, B = U16/U17 … G = U6/U7 (site/kinds.js AGES). Youth without a readable class
+// ("Jugendtraining", "Open Sunday für Kids") is `nachwuchs`. Adults carry nothing — a date without an age is the
+// general case, and every doubt ends there: a date wrongly called youth leaves the page's opening view.
+// All of it is read from the title alone, with its own capitals: folded, "Ü40" would be an under-age class, and
+// click-TT's adult codes ("E1BL": Erwachsene) must not meet football's E-Jugend.
 const BANDS = ['u7', 'u9', 'u11', 'u13', 'u15', 'u17', 'u19'];
-/** The class of an under-age number: 5–19 its two-year band, 20 and 21 youth without one, else none. */
-const bandOf = (n) => (n < 5 || n > 21 ? null : n > 19 ? 'nachwuchs' : BANDS[Math.max(0, Math.ceil((n - 7) / 2))]);
+const YOUNGEST = 5;
+const OLDEST = 19;
+/** The class of an under-age number: 5–19 its two-year band; U20 and older are adults. */
+const bandOf = (n) => (n < YOUNGEST || n > OLDEST ? null : BANDS[Math.max(0, Math.ceil((n - 7) / 2))]);
 const letterBand = (letter) => BANDS[6 - (letter.charCodeAt(0) - 65)];
 
 /** "u17", "u15w", "u12m" (a folded word): its under-age number, else null. merge.mjs tells teams apart by it. */
@@ -385,63 +409,143 @@ export function underAge(word) {
 
 const NOT_WORD = '(?![\\p{L}\\p{N}])';
 const WORD_START = '(?<![\\p{L}\\p{N}])';
-// "U12", "u14", "U-16", "U 18", "U15W"; click-TT's "J19VL", "J15-2BL".
-const U_NUMBER = new RegExp(`${WORD_START}(?:[uU][- ]?(\\d{1,2})[mwxMWX]?${NOT_WORD}|J(\\d{2})(?![\\p{Ll}\\d]))`, 'gu');
+// "U12", "U-16", "U 18", "U15W", "wU14", "MU18", "U16II", "U11er", "U17Junioren"; lowercase only tight ("u14",
+// "u-14": "Abfahrt u 14 Uhr" is a time); click-TT's "J19VL", "J15-2BL".
+const U_TAIL = `(?:[mwxMWX]|[IVX]{1,3}|er|Junior(?:en|innen))?${NOT_WORD}`;
+const U_NUMBER = new RegExp(`${WORD_START}(?:[mwMW]?U([- ]?)(\\d{1,2})${U_TAIL}|[mw]?u-?(\\d{1,2})${U_TAIL}|J(\\d{2})(?![\\p{Ll}\\d]))`, 'gu');
+// A spaced "U 18" before a time is the conjunction or a typo ("Mo U 18:30", "U 18 Uhr"); "Linie U 16" is a tram.
+const TIME_AFTER = /^(?:[:.]\d|\s?(?:Uhr|h)(?![\p{L}\p{N}]))/u;
+const TRAM_BEFORE = /linie\s$/i;
 // Two numbers that span a range: "U6-U14", "U12 – U18", "U8 bis U12".
 const RANGE_GAP = /^\s*(?:[-–]|bis)\s*$/;
+const MAX_GAP = 7;
 const YOUTH_WORD = '(?:[Jj]ugend|JUGEND|[Jj]unior(?:en|innen)|JUNIOR(?:EN|INNEN)|Jun\\.|Jgd)';
-// "A-Jugend", "E1-Junioren", "C Jugend", "B-Jun.", "D-Jgd"; "männliche Jugend B" (not "Sportjugend E.V.");
-// handball's team codes "mA1", "wC", "gE3" (männlich, weiblich, gemischt), "mJB".
-const LETTER_CLASS = new RegExp(`${WORD_START}(?:([A-G])\\d?[- ]?${YOUTH_WORD}`
-  + `|[mwg]J?([A-G])\\d?${NOT_WORD})|${YOUTH_WORD}\\s([A-G])\\d?(?!\\.\\s?V)${NOT_WORD}`, 'gu');
+// "A-Jugend", "E1-Junioren", "B-Jun.", "D-Jgd": the letter bound to the youth word, whatever follows.
+const LETTER_TIGHT = new RegExp(`${WORD_START}([A-G])(?:\\d-?|-)${YOUTH_WORD}`, 'gu');
+// "C Jugend", "F Jugend Spielfest": apart, only before the whole word ("Kreisklasse C Jugendheim" is a place) and
+// not after a word the letter belongs to ("Kreisliga A", "Damen C", "Plan A").
+const LETTER_SPACED = new RegExp(`${WORD_START}([A-G])\\d? ${YOUTH_WORD}${NOT_WORD}`, 'gu');
+const LETTER_OWNER = /(?:klasse|liga|staffel|gruppe|halle|platz|plan|damen|herren|team)\s$/;
+// "männliche Jugend B" (not "Sportjugend E.V.").
+const LETTER_AFTER = new RegExp(`${YOUTH_WORD}\\s([A-G])\\d?(?!\\.\\s?V)${NOT_WORD}`, 'gu');
+// More letters before one: "A- und B-Jugend", "A-/B-Jugend", "A+B Jugend", "C/D-Jugend", "A bis C-Jugend".
+const LETTER_BEFORE = /(?<![\p{L}\p{N}])([A-G])\d?-?\s?(?:[/+&,]|und|bis)\s?$/u;
+const MAX_LIST = 6;
+// Handball's team codes — männlich, weiblich, gemischt, the letter and the team's number: "mA1", "wC2", "gE3";
+// with a J the number may be missing ("wJB"). A bare "mA" is no code ("Vitamin mA"): every team of the one
+// handball schedule read (2026-11-30, 361 dates) carries its number.
+const TEAM_CODE = new RegExp(`${WORD_START}(?:([mwg])([A-G])(\\d)|([mw])J([A-G])(\\d?))${NOT_WORD}`, 'gu');
 // "(6-10 Jahre)": the ages themselves; a child of 10 plays under 11.
-const YEARS = /(?<![\p{L}\p{N}])(\d{1,2})\s?[-–]\s?(\d{1,2})\s+Jahre/gu;
+const YEARS = /(?<![\p{L}\p{N}])(\d{1,2})\s?(?:[-–]|bis)\s?(\d{1,2})\s+Jahre/gu;
+// Handball's youngest, up to 8 years: the F-Jugend's band.
+const MINIS = new RegExp(`${WORD_START}Minis${NOT_WORD}`, 'u');
 // Youth by a word alone. "Jugendliche" in a title is a topic ("Gesundheit von Kindern und Jugendlichen"), as is
-// the dative "Kindern"; a Jugendherberge is a place.
-const YOUTH_ANYWHERE = /jugend(?!lich|herberge)|nachwuchs/;
-const YOUTH_STARTS = ['junior', 'schuler'];
-const YOUTH_WHOLE = ['kids', 'kind', 'madchen', 'knaben', 'youth'];
-const KINDER = /(?<![\p{L}\p{N}])kinder(?!n(?![\p{L}\p{N}]))/u;
+// the dative "Kindern"; the compounds left out are about adults or things (a Jugendherberge is a place, a
+// Jugendleiter grown up, Kinderbetreuung a service at an adults' date).
+const YOUTH_ANYWHERE = /jugend(?!lich|herberge|stil|trainer|leiter|wart|schutz|arbeit|heim|ausschuss|versammlung|vorstand|kraft)|nachwuchs(?!trainer)/;
+const YOUTH_WHOLE = ['kids', 'madchen', 'knaben', 'youth'];
+const KINDER = /(?<![\p{L}\p{N}])kinder(?!n(?![\p{L}\p{N}])|schutz|betreuung|schminken|garten)/u;
+// With its umlaut, from the title as written: folded, "Prof. Schuler" would be a pupil.
+const SCHUELER = /(?<![\p{L}\p{N}])schüler/iu;
 // The boys' team, with its capital: "die jungen Wilden" are grown up.
 const JUNGEN = new RegExp(`${WORD_START}Jungen${NOT_WORD}`, 'u');
+// A date that also names adults or everyone is general ("Vereinsmeisterschaften Jugend und Erwachsene",
+// "Eltern-Kind-Turnen", "Familienfest"); a licence course is for coaches.
+const NOT_YOUTH_ALONE = ['erwachsen', 'senior', 'herren', 'damen', 'manner', 'frauen', 'famil', 'eltern', 'mitglied'];
 
-function readAges(text) {
-  const found = new Set();
-  const span = (a, b) => {
-    const [lo, hi] = [BANDS.indexOf(a), BANDS.indexOf(b)].sort((x, y) => x - y);
-    if (lo === -1) { found.add(a); found.add(b); } else for (let i = lo; i <= hi; i++) found.add(BANDS[i]);
-  };
-  let last = null; // the previous number's class and where it ended
-  for (const m of text.matchAll(U_NUMBER)) {
-    const band = bandOf(Number(m[1] ?? m[2]));
-    if (!band) { last = null; continue; }
-    if (last && RANGE_GAP.test(text.slice(last.end, m.index))) span(last.band, band);
-    else found.add(band);
-    last = { band, end: m.index + m[0].length };
-  }
-  for (const m of text.matchAll(LETTER_CLASS)) found.add(letterBand(m[1] ?? m[2] ?? m[3]));
-  for (const m of text.matchAll(YEARS)) {
-    const [lo, hi] = [bandOf(Number(m[1]) + 1), bandOf(Number(m[2]) + 1)];
-    if (lo && hi && Number(m[2]) <= 18) span(lo, hi);
-  }
+/** The youth word a title names without a class — and no adults beside it. `text` as written, NFC. */
+function youthWord(text) {
   const t = fold(text);
-  if (hasWordStart(t, 'bambini')) found.add('u7');
-  if (!found.size && (YOUTH_ANYWHERE.test(t) || YOUTH_STARTS.some((w) => hasWordStart(t, w))
-    || YOUTH_WHOLE.some((w) => hasWhole(t, w)) || KINDER.test(t) || JUNGEN.test(text))) found.add('nachwuchs');
-  // A class says more than the bare word: "U20 und U16" is the B-Jugend.
-  if (found.size > 1) found.delete('nachwuchs');
+  if (NOT_YOUTH_ALONE.some((w) => hasWordStart(t, w)) || hasWhole(t, 'fur alle') || t.includes('lizenz')) return false;
+  return YOUTH_ANYWHERE.test(t) || hasWordStart(t, 'junior') || YOUTH_WHOLE.some((w) => hasWhole(t, w))
+    || KINDER.test(t) || SCHUELER.test(text) || JUNGEN.test(text);
+}
+
+/** The classes `text` names; `bare`: a youth word alone counts as `nachwuchs` when it names none. */
+function readAges(text, bare) {
+  const found = new Set();
+  // Every band from the one of `lo` to the one of `hi` (under-age numbers); an end beyond the bands is clamped:
+  // "U21-U16" covers up to the A-Jugend, "U4-U8" starts with the youngest.
+  const span = (a, b) => {
+    const [lo, hi] = a < b ? [a, b] : [b, a];
+    if (hi < YOUNGEST || lo > OLDEST) return;
+    for (let i = BANDS.indexOf(bandOf(Math.max(lo, YOUNGEST))); i <= BANDS.indexOf(bandOf(Math.min(hi, OLDEST))); i++) found.add(BANDS[i]);
+  };
+  let last = null; // the previous number and where it ended
+  for (const m of text.matchAll(U_NUMBER)) {
+    const end = m.index + m[0].length;
+    if (TRAM_BEFORE.test(text.slice(Math.max(0, m.index - 6), m.index))
+      || (m[1] === ' ' && TIME_AFTER.test(text.slice(end, end + 5)))) { last = null; continue; }
+    const n = Number(m[2] ?? m[3] ?? m[4]);
+    if (last && m.index - last.end <= MAX_GAP && RANGE_GAP.test(text.slice(last.end, m.index))) span(last.n, n);
+    else span(n, n);
+    last = { n, end };
+  }
+  const letters = (m, from) => {
+    found.add(letterBand(m[1]));
+    // The letters listed before it, nearest first.
+    let at = from;
+    let next = m[1];
+    for (let i = 0; i < MAX_LIST; i++) {
+      const before = LETTER_BEFORE.exec(text.slice(Math.max(0, at - 9), at));
+      if (!before) break;
+      if (before[0].includes('bis')) for (let c = before[1].charCodeAt(0); c <= next.charCodeAt(0); c++) found.add(letterBand(String.fromCharCode(c)));
+      else found.add(letterBand(before[1]));
+      next = before[1];
+      at -= before[0].length;
+    }
+  };
+  for (const m of text.matchAll(LETTER_TIGHT)) letters(m, m.index);
+  // A letter that belongs to the word before it takes its youth word along: "Kreisliga A Jugend" names no class
+  // and no youth either.
+  const rest = [];
+  let kept = 0;
+  for (const m of text.matchAll(LETTER_SPACED)) {
+    if (LETTER_OWNER.test(fold(text.slice(Math.max(0, m.index - 16), m.index)))) {
+      rest.push(text.slice(kept, m.index));
+      kept = m.index + m[0].length;
+    } else letters(m, m.index);
+  }
+  rest.push(text.slice(kept));
+  for (const m of text.matchAll(LETTER_AFTER)) found.add(letterBand(m[1]));
+  for (const m of text.matchAll(TEAM_CODE)) found.add(letterBand(m[2] ?? m[5]));
+  for (const m of text.matchAll(YEARS)) if (Number(m[2]) <= 18) span(Number(m[1]) + 1, Number(m[2]) + 1);
+  if (MINIS.test(text)) found.add('u9');
+  if (hasWordStart(fold(text), 'bambini')) found.add('u7');
+  if (!found.size && bare && youthWord(rest.join(' '))) found.add('nachwuchs');
   return AGE_IDS.filter((id) => found.has(id));
 }
 
+/** A team's handball code in a title ("mC1", "wJB"): { sex: 'm' | 'w' | 'g', letter, number: '' | '1'… }. For merge.mjs. */
+export function teamCodes(title) {
+  return [...String(title).matchAll(TEAM_CODE)].map((m) => ({ sex: m[1] ?? m[4], letter: m[2] ?? m[5], number: m[3] ?? m[6] }));
+}
+
+const BRACKETS = /\([^()]*\)/g;
+
 /**
  * The youth age classes of a date (site/kinds.js AGES, oldest first), [] for
- * adults and everything general. The title decides; the tags only when it
- * names none — so a kept event, of which only the title is left (run.mjs
- * refreshEvent), reads as a fresh one wherever its title speaks.
+ * adults and everything general. The title alone decides — never the tags —,
+ * so a kept event, of which only the title is left (run.mjs refreshEvent),
+ * reads as a fresh one. `club` (name and aliases) tells the sides of a
+ * pairing apart: an opponent's name does not make the club's adults a youth
+ * team ("Telekom Baskets Bonn vs. FC Bayern München U19", "Bonner SC II -
+ * Jugend 07 Bergheim"). So in a pairing a youth word alone is never
+ * `nachwuchs`, and where one side names the club, only that side counts,
+ * with what stands outside the pairing: a label before or after it, a lead
+ * up to a colon ("U14w: BG Bonn 2 - Bonner SV Roleber"), a league code in
+ * brackets ("… (J19VL)").
  */
-export function ageOf(title, tags = []) {
-  const byTitle = readAges(title);
-  return byTitle.length || !tags.length ? byTitle : readAges(tags.join(' \n '));
+export function ageOf(title, club = null) {
+  const text = String(title).normalize('NFC');
+  const pair = pairingOf(text, club);
+  if (!pair) return readAges(text, true);
+  if (pair.own === null) return readAges(text, false);
+  const other = pair.sides[1 - pair.own];
+  const outside = [...pair.labels, ...(other.match(BRACKETS) ?? [])];
+  const lead = pair.own === 1 ? other.indexOf(': ') : -1;
+  if (lead > 0) outside.push(other.slice(0, lead));
+  return readAges([pair.sides[pair.own], ...outside].join(' \n '), false);
 }
 
 /**
@@ -529,7 +633,7 @@ export function normalizeEvent(raw, { owner, kind: ownerKind, source, ctx, windo
   }
   const location = tidyLocation(raw.location);
   const kind = eventKind(title, tags, source);
-  const age = ageOf(title, tags);
+  const age = ageOf(title, club);
   return sourceTiming({
     id: eventId(sourceKey, uidOf(raw, source, start), raw.recurrenceId ?? ''),
     club: club ? club.id : null,

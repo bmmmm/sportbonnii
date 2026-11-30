@@ -21,7 +21,7 @@ export const AGES = [
   { id: 'u15', label: 'C-Jugend', short: 'U15', span: 'U14' },
   { id: 'u13', label: 'D-Jugend', short: 'U13', span: 'U12' },
   { id: 'u11', label: 'E-Jugend', short: 'U11', span: 'U10' },
-  { id: 'u9', label: 'F-Jugend', short: 'U9', span: 'U8' },
+  { id: 'u9', label: 'F-Jugend', short: 'U9', span: 'U8 Minis' },
   { id: 'u7', label: 'G-Jugend', short: 'U7', span: 'U6 Bambini' },
   { id: 'nachwuchs', label: 'Jugend ohne Klasse', short: 'Jugend', span: '' },
 ];

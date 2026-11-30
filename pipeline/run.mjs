@@ -83,10 +83,10 @@ const KIND_RANK = { spiel: 1, veranstaltung: 2, training: 3 };
  * source to answer);
  * a cancellation is only ever added: events.json cannot tell the feed's
  * from the title's, so a rule that narrows cancel words waits for the source.
- * The age classes are the title's wherever it names any (model.mjs ageOf
- * reads the tags only for a title that names none), else the stored ones
- * stay: an event published before `age` existed gets it here, and a class
- * only the tags gave arrives with the source's next answer.
+ * The age classes are the title's alone (model.mjs ageOf, with the club for
+ * the sides of a pairing): they are read again and replace the stored ones,
+ * so an event published before `age` existed gets it here and a class a
+ * rule no longer reads goes.
  */
 export function refreshEvent(e, clubsById = new Map()) {
   const title = tidyTitle(e.title);
@@ -94,8 +94,7 @@ export function refreshEvent(e, clubsById = new Map()) {
   const kind = byTitle === KEEP || KIND_RANK[e.kind] > KIND_RANK[byTitle] ? e.kind : byTitle;
   const home = homeGame(title, e.location, clubsById.get(e.club) ?? null, kind);
   const status = e.status === 'cancelled' || titleCancels(title) ? 'cancelled' : 'confirmed';
-  const byTitleAge = ageOf(title);
-  const age = byTitleAge.length ? byTitleAge : e.age ?? [];
+  const age = ageOf(title, clubsById.get(e.club) ?? null);
   if (title === e.title && kind === e.kind && home === e.home && status === e.status && age.join() === (e.age ?? []).join()) return e;
   const next = { ...e, title, kind, home, status, ...(age.length ? { age } : {}) };
   if (!age.length) delete next.age;

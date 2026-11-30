@@ -97,17 +97,36 @@ store index — run installs unsandboxed.
   Treff, a Besprechung) > spiel from title/tags (a compound like Heimspiel, or
   a bare „Spiel" that is not „Spiel und Spaß" / „Spiel- und Sportfest"), else
   the source's `kind`, else veranstaltung.
-  `ageOf` (the optional `age`, youth classes oldest first, shared with
-  merge's `teamMarks`): two-year bands stored by their upper under-age number
-  and labelled by letter — u19 A-Jugend (U18/U19) … u7 G-Jugend (U6/U7,
-  Bambini) —, `nachwuchs` for youth without a readable class (also U20/U21);
-  adults and dates for everyone carry none. Read from the title with its own
-  capitals (folded, „Ü40" would be U40, and click-TT's adult league „E1BL"
-  football's E-Jugend): U-numbers (`U12`, `U-16`, `U15W`), ranges filled in
-  between (`U6-U14`), click-TT's `J19…` codes, a letter beside a youth word
-  (B-Junioren, „Jugend C"), handball's team codes (`mA1`, `wB2`, `gE3`),
-  „(6-10 Jahre)", else a youth word alone. The title decides; the tags are
-  read only when it names no class.
+  `ageOf(title, club)` (the optional `age`, youth classes oldest first):
+  two-year bands stored by their upper under-age number and labelled by
+  letter — u19 A-Jugend (U18/U19) … u7 G-Jugend (U6/U7, Bambini; handball's
+  „Minis", up to 8 years, are u9) —, `nachwuchs` for youth without a readable
+  class; adults — U20 and older too — and dates for everyone carry none, and
+  every doubt ends there (a date wrongly called youth leaves the opening
+  view). The title alone decides, never the tags, read with its own capitals
+  (folded, „Ü40" would be U40, „Prof. Schuler" a Schüler, and click-TT's
+  adult league „E1BL" football's E-Jugend): U-numbers (`U12`, `U-16`,
+  `U15W`, `wU14`, `MU18`, `U16II`, `U11er`; apart — „U 18" — only with the
+  capital and not before a time or after „Linie"; lowercase only tight,
+  `u14`), ranges filled in between and clamped to the bands (`U6-U14`,
+  `U21-U16` → u19, u17), click-TT's `J19…` codes, a letter bound to a youth
+  word (B-Junioren, „Jugend C", lists like „A- und B-Jugend", „C/D-Jugend";
+  apart — „F Jugend" — only before the whole word and not after
+  `LETTER_OWNER`'s „Kreisliga A", „Damen C"), handball's team codes with
+  their number (`mA1`, `wB2`, `gE3`; a bare „mA" is none, `wJB` is one),
+  „(6-10 Jahre)" (a lower end under the bands is clamped), else a youth word
+  alone — unless the title also names adults or everyone (`NOT_YOUTH_ALONE`:
+  Erwachsene, Senioren, Herren, Damen, Männer, Frauen, Familie, Eltern,
+  Mitglieder, „für alle"; that veto never touches a class or an age range)
+  or a Lizenz; compounds about adults or things are no youth word
+  (Jugendleiter, Jugendheim, Kinderbetreuung …). A pairing is read through
+  `pairingOf`, which `homeGame` reads too: in one, a youth word alone never
+  counts (an opponent is called „Jugend 07", „Kinderhaus"), and where
+  exactly one side names the club only that side counts, with what stands
+  outside the pairing — a label, a lead up to a colon, a league code in
+  brackets: „Telekom Baskets Bonn vs. FC Bayern München U19" is the adults'
+  game. So every caller passes the club (`normalizeEvent`, `refreshEvent`);
+  dedup reads the event's stored `age`.
   `status` cancelled also from an un-negated cancel word in the title
   (German — also the split verb „fällt … aus", ausgefallen, Ausfall, „kein
   Training" —, or cancelled/canceled/postponed — not „postponed from"). `homeGame` (games only): the title's marker, then a pairing
@@ -128,7 +147,10 @@ store index — run installs unsandboxed.
   sports (sonstiges, a club-wide date, fits any) and different explicit
   pairings are never collapsed; team numbers, age groups and men/women
   (`teamMarks`) remain significant even when the shared club words dominate
-  the titles, and two league schedules (sources of `kind` spiel) never merge
+  the titles — two events' `age` without a class in common are two teams
+  (`nachwuchs` fits any class: „Jugendtraining" and „Jugendtraining U14" are
+  one date), and a handball code's first letter is the side, its digit the
+  team (mC1 / wC1, mC1 / mC2) —, and two league schedules (sources of `kind` spiel) never merge
   into each other.
   Three or more dates that come back under new ids with their start and
   title unchanged are a warning (`reissued`): the mark of a feed whose UIDs
@@ -251,7 +273,7 @@ store index — run installs unsandboxed.
   with it, and `changed` also moves when our own normalisation changes
   (title furniture, kind, home, age and cancellation excepted: `refreshEvent`
   tidies the title and re-derives the others on both sides — the title's kind only where it outranks the stored one, a
-  cancellation only ever added —; a rule that lowers a kind or narrows
+  cancellation only ever added, the age always replaced by the title's (a stored class the title does not give goes) —; a rule that lowers a kind or narrows
   cancel words reaches kept events when their source answers, moving `changed` once).
   A previous state without `kind` is upgraded from the titles alone
   (`upgradeLegacyEvent` in run.mjs), so `changed` moves once for a source
@@ -306,10 +328,15 @@ store index — run installs unsandboxed.
   cannot be read counts as adult or general and is never hidden by the
   default. The search finds a youth date by „Jugend", its class label and
   its U-numbers whatever the title says.
-  Known limits: a class only the tags name reaches a kept event when its
-  source answers (`changed` moves once for it); hockey's „Knaben A" letters
-  mean other years, so they are youth without a class; U20/U21 are
-  `nachwuchs`, U22 and older adults.
+  Known limits: a class only a tag or the description names is not read
+  (the title alone decides); hockey's „Knaben A" letters mean other years,
+  so they are youth without a class; a youth word beside a pairing
+  („Jugend: Bonner SC - Fortuna Köln") names none, and a pairing in which
+  the club's own youth team stands on a side that does not name the club
+  loses its class; U20 and older are adults.
+  Rollback: a build from before `age` rejects this events.json as previous
+  state (its key check), so a revert starts as a first deploy — every source
+  must answer on that run, a failing one has no dates to keep.
 - A subscription delivers what the view shows, or says that it does not.
   The feeds are a set (`site/state.js`: `feedVariants`): a scope (`alle`,
   `sport-<id>`, `verein-<id>`) × an age (every age, `_ohne-jugend`,

@@ -26,7 +26,7 @@
 // sources beat platforms, earlier sources beat later ones. Never within one
 // source.
 import { compareEvents, eventKeys, MAX_ETAG, MAX_LAST_MODIFIED } from './contract.mjs';
-import { fold, underAge, ageOf } from './model.mjs';
+import { fold, underAge, teamCodes } from './model.mjs';
 import { instantOf, addDays, berlinDate } from './tz.mjs';
 
 export const RETENTION_DAYS = 7;
@@ -103,25 +103,28 @@ function pairing(title) {
 
 // What tells two teams of one club apart, and what the token overlap cannot see (tokens under three characters
 // are dropped): a team number or an age group ("Herren 1" / "Herren 2", "U12" / "U14"), and the men's or the women's side.
-// Age groups are read by model.mjs, the one place that knows them: the under-age number as written, and the
-// youth classes of the whole title ("A-Jugend" / "B-Jugend", "mC1" / "wC1" share no number).
+// Age groups are read by model.mjs, the one place that knows them: the under-age number as written, the event's
+// own `age` ("A-Jugend" / "B-Jugend"), and handball's team codes, whose first letter is the side and whose digit
+// the team ("mC1" / "wC1" and "mC1" / "mC2" on one evening are two games each).
 const TEAM_NUMBER = /^(?:\d{1,2}|[ivx]{1,3})$/;
 const MEN = new Set(['herren', 'manner', 'jungen', 'men', 'mens', 'mannlich']);
 const WOMEN = new Set(['damen', 'frauen', 'madchen', 'women', 'womens', 'weiblich']);
-function teamMarks(title) {
-  const words = fold(title).replace(/['’]/g, '').split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+function teamMarks(e) {
+  const words = fold(e.title).replace(/['’]/g, '').split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+  const codes = teamCodes(e.title);
   return {
-    numbers: new Set(words.filter((w) => TEAM_NUMBER.test(w) || underAge(w) !== null)),
-    ages: ageOf(title),
-    men: words.some((w) => MEN.has(w)),
-    women: words.some((w) => WOMEN.has(w)),
+    numbers: new Set([...words.filter((w) => TEAM_NUMBER.test(w) || underAge(w) !== null), ...codes.map((c) => c.number).filter(Boolean)]),
+    // Youth without a class says nothing about which class: "Jugendtraining" and "Jugendtraining U14" are one date.
+    ages: (e.age ?? []).filter((a) => a !== 'nachwuchs'),
+    men: words.some((w) => MEN.has(w)) || codes.some((c) => c.sex === 'm'),
+    women: words.some((w) => WOMEN.has(w)) || codes.some((c) => c.sex === 'w'),
   };
 }
 function differentTeams(a, b) {
   const x = teamMarks(a);
   const y = teamMarks(b);
   if (x.numbers.size && y.numbers.size && ![...x.numbers].some((n) => y.numbers.has(n))) return true;
-  if (x.ages.length && y.ages.length && !x.ages.some((a) => y.ages.includes(a))) return true;
+  if (x.ages.length && y.ages.length && !x.ages.some((c) => y.ages.includes(c))) return true;
   return (x.men && !x.women && y.women && !y.men) || (x.women && !x.men && y.men && !y.women);
 }
 
@@ -129,7 +132,7 @@ function compatibleEvents(a, b, kinds) {
   // Two league schedules of one club are two teams: the men's and the women's feed write the same pairing.
   const [ownerA] = a.source.split('/');
   if (ownerA === b.source.split('/')[0] && kinds?.get(a.source) === 'spiel' && kinds.get(b.source) === 'spiel') return false;
-  if (differentTeams(a.title, b.title)) return false;
+  if (differentTeams(a, b)) return false;
   // A club-wide date is sonstiges in the club's own calendar but carries the
   // club's sports on a platform (model.mjs): within one club, sonstiges fits any sport.
   const general = a.sports.includes('sonstiges') || b.sports.includes('sonstiges');

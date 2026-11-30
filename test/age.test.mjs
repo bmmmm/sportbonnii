@@ -1,4 +1,4 @@
-// Youth age classes: read from titles and tags (model.mjs ageOf), carried in
+// Youth age classes: read from titles (model.mjs ageOf), carried in
 // events.json (`age`), filtered on the page (`alter`), filed in the feeds.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -7,7 +7,7 @@ import { ageOf, underAge, normalizeEvent, buildContext } from '../pipeline/model
 import { refreshEvent, acceptPrevious } from '../pipeline/run.mjs';
 import { dedupe } from '../pipeline/merge.mjs';
 import { checkEvent, eventKeys, formatEventsJson, EVENT_KEYS } from '../pipeline/contract.mjs';
-import { parseHash, formatHash, applyFilters, ageCounts, chipCounts, defaultState, subscription } from '../site/state.js';
+import { parseHash, formatHash, applyFilters, ageCounts, defaultState, subscription } from '../site/state.js';
 import { veventLines } from '../site/ics.js';
 import { AGES, AGE_IDS } from '../site/kinds.js';
 
@@ -68,14 +68,34 @@ const READ = [
   ['U14w: BG Bonn 2 - Bonner SV Roleber', ['u15']],
   ['U 12 mixed: Heimspieltag', ['u13']],
   ['männliche Jugend B: Heimspiel', ['u17']],
-  ['U20 Oberliga: Heimspiel', ['nachwuchs']],
+  // an m or w before the U, a team numeral or an ending after the number
+  ['Hockey: wU14 – Rot Weiss Köln', ['u15']],
+  ['Hockey: mU16 - DHC', ['u17']],
+  ['Basketball MU18 Oberliga', ['u19']],
+  ['WU16: BG Bonn', ['u17']],
+  ['U16II', ['u17']],
+  ['U17Junioren', ['u17']],
+  ['U11er Turnier', ['u11']],
+  ['u14 Training', ['u15']],
+  ['u-14 Training', ['u15']],
+  ['Minis Spielfest', ['u9']],
+  // lists and ranges keep every class; an end beyond the bands is clamped
+  ['A- und B-Jugend', ['u19', 'u17']],
+  ['A-/B-Jugend', ['u19', 'u17']],
+  ['A+B Jugend', ['u19', 'u17']],
+  ['C/D-Jugend', ['u15', 'u13']],
+  ['E- und F-Junioren', ['u11', 'u9']],
+  ['A bis C-Jugend Sichtung', ['u19', 'u17', 'u15']],
+  ['U21-U16', ['u19', 'u17']],
+  ['U20 bis U16', ['u19', 'u17']],
+  ['U4-U8', ['u9', 'u7']],
+  ['Kurs 3-6 Jahre', ['u7']],
   // youth by a word alone
   ['Jugendtraining', ['nachwuchs']],
   ['Trainingslager Jugend', ['nachwuchs']],
   ['Open Sunday für Kids', ['nachwuchs']],
   ['Bonner Schülertriathlon', ['nachwuchs']],
   ['Kinderturnen', ['nachwuchs']],
-  ['Eltern-Kind-Turnen', ['nachwuchs']],
   ['Nachwuchsrennen am Venusberg', ['nachwuchs']],
   ['Junior Cup', ['nachwuchs']],
   ['Nikolausfeier für SSF Mitglieder (6-10 Jahre)', ['u11', 'u9', 'u7']],
@@ -115,6 +135,77 @@ const NONE = [
   'Training Herren',
   'Mitgliederversammlung',
   'Lauf über 10-12 Kilometer',
+  // U20 and older are adults
+  'U20 Oberliga: Heimspiel',
+  'U21 Länderspiel in Bonn',
+  // a youth word in an opponent's name
+  'Bonner SC - 1. FC Köln U21',
+  'SC Paderborn 07 U21 - Bonner SC',
+  'Bonner SC - SC Westfalia Kinderhaus',
+  'Bonner SC II - Jugend 07 Bergheim',
+  'SSF Bonn vs TTC Jugend 70 Merfeld (E1BL)',
+  '1. Herren - DJK Jugendkraft Köln',
+  // a date that also names adults or everyone, and compounds about adults or things
+  'Tag der offenen Tür für Kinder und Erwachsene',
+  'Sportabzeichen-Tag für Kinder, Jugendliche und Erwachsene',
+  'Vereinsmeisterschaften Jugend und Erwachsene',
+  'Mitgliederversammlung (Erwachsene und Jugend)',
+  'Lauftreff (mit Kinderbetreuung)',
+  'Familienfest mit Kinderschminken',
+  'Trainerfortbildung Kinderschutz',
+  'C-Lizenz Jugendtrainer',
+  'B-Lizenz Jugend',
+  'Jugendleiter-Schulung',
+  'Jugendstil-Radtour durch die Südstadt',
+  'One of a kind: Charity Run',
+  'Vortrag Prof. Schuler: Ernährung',
+  'Eltern-Kind-Turnen',
+  'Schnuppertraining für alle Kinder',
+  // a "u" before a number that is a time or a tram
+  'Training Mo u 18:30',
+  'Abfahrt u 14 Uhr',
+  'Herren 40 - TC BW U 18 Uhr',
+  'Linie U 16 Umleitung',
+  // a letter that belongs to the word before it, a youth word inside a compound, a code without its number
+  'Kreisklasse C Jugendheim',
+  'Plan A Jugendarbeit',
+  'Damen C Junioren Cup',
+  'Kreisliga A Jugend',
+  'Vitamin mA',
+];
+
+// Titles as events.json of 2026-11-30 holds them, with the club the registry names: the classes they had before
+// the reading learned about pairings must stay.
+const club = (id) => JSON.parse(readFileSync(new URL(`../registry/clubs/${id}.json`, import.meta.url), 'utf8'));
+const REAL = [
+  ['hsg-geislar-oberkassel', 'mE1 HSG vs. TSV / BJSG', ['u11']],
+  ['hsg-geislar-oberkassel', 'TV ALDEKERK II vs. wB1 (auswärts)', ['u17']],
+  ['hsg-geislar-oberkassel', 'HSG Sieg mC2 vs. mC2 HSG (auswärts)', ['u15']],
+  ['hsg-geislar-oberkassel', 'gE3 HSG vs. HV Erftstadt', ['u11']],
+  ['hsg-geislar-oberkassel', 'HSG Siebengebirge-Thomasberg II vs. mB4 TSV/HSG2 (auswärts)', ['u17']],
+  ['hsg-geislar-oberkassel', 'INTERAKTIV.HANDBALL DÜSSELDORF/RATINGEN A1J vs. mA1 (auswärts)', ['u19']],
+  ['hsg-geislar-oberkassel', 'Turnerkreis Nippes wB vs. wB3 (auswärts)', ['u17']],
+  ['hsg-geislar-oberkassel', 'wD2 TSV/HSG vs. TUS NIEDERPLEIS', ['u13']],
+  ['hsg-geislar-oberkassel', 'HSG GEISLAR-OBERKASSEL III vs. TSV Bonn rrh. 4. Männer', []],
+  ['hsg-geislar-oberkassel', 'HSG GEISLAR-OBERKASSEL vs. HSV-Troisdorf Damen 1 (Verbandsliga)', []],
+  ['hsg-geislar-oberkassel', 'JSG HANDBALL KÖLN II vs. HSG GEISLAR-OBERKASSEL (auswärts)', []],
+  ['ssf-bonn', 'TuS Zülpich vs SSF Bonn II (J19-2BL)', ['u19']],
+  ['ssf-bonn', 'SSF Bonn vs TSV Bonn rrh. (J13-2BL)', ['u13']],
+  ['ssf-bonn', 'SSF Bonn vs TTC indeland Jülich (J19VL)', ['u19']],
+  ['ssf-bonn', 'TTC Vernich vs SSF Bonn II (J15-2BL)', ['u15']],
+  ['ssf-bonn', 'FC RW Lessenich IV vs SSF Bonn IV (E3BK)', []],
+  ['ssf-bonn', 'SSF Bonn vs FC Junkersdorf (ELL)', []],
+  ['ssf-bonn', 'Heimspiel der Tischtennis-Jungen in der Verbandsliga', ['nachwuchs']],
+  ['ssf-bonn', 'Nikolausfeier für SSF Mitglieder (6-10 Jahre)', ['u11', 'u9', 'u7']],
+  ['ssf-bonn', 'Bonner Schülertriathlon', ['nachwuchs']],
+  ['rc-bonn-rhein-sieg', 'U6-U14 Training', ['u15', 'u13', 'u11', 'u9', 'u7']],
+  ['rc-bonn-rhein-sieg', 'U10W/U12W/U15W/U18W Home Tourney', ['u19', 'u15', 'u13', 'u11']],
+  ['rc-bonn-rhein-sieg', 'U16M/U18M Sichtungstraining in Köln', ['u19', 'u17']],
+  ['rc-bonn-rhein-sieg', 'U8/U10/U12 Tourney in Düsseldorf', ['u13', 'u11', 'u9']],
+  ['rc-bonn-rhein-sieg', 'Try-Outs for Girls NRW U15 and U18 in Bonn', ['u19', 'u15']],
+  ['rc-bonn-rhein-sieg', "Men's Training", []],
+  ['bonner-bogenschuetzen', 'Jugendtraining', ['nachwuchs']],
+  ['bsv-roleber', 'Open Sunday für Kids', ['nachwuchs']],
 ];
 
 test('ageOf: the classes real titles name, sport by sport', () => {
@@ -127,12 +218,47 @@ test('ageOf: adults, general dates and look-alikes carry none — click-TT\'s E 
   assert.deepEqual(ageOf('SSF Bonn V vs TTC BW Alfter III (E3BK)'), [], 'the click-TT E');
 });
 
-test('ageOf: the title decides, the tags only speak for a title that names no class', () => {
-  assert.deepEqual(ageOf('Heimspiel gegen RK Heusenstamm', ['Jugend']), ['nachwuchs']);
-  assert.deepEqual(ageOf('Heimspiel gegen RK Heusenstamm', ['U14', 'Rugby']), ['u15']);
-  assert.deepEqual(ageOf('U18 Training', ['Jugend', 'U16']), ['u19'], 'a title with a class is not widened by its tags');
-  assert.deepEqual(ageOf('Training', ['Herren']), []);
+test('ageOf: real titles keep their classes when the club is known', () => {
+  for (const [id, title, want] of REAL) assert.deepEqual(ageOf(title, club(id)), want, `${id}: ${title}`);
+});
+
+test('ageOf: in a pairing only the club\'s own side names its class, and a youth word alone names none', () => {
+  const bsc = { name: 'Bonner SC', aliases: ['BSC'] };
+  const baskets = { name: 'Telekom Baskets Bonn' };
+  const roleber = { name: 'Bonner SV Roleber', aliases: ['BSV Roleber'] };
+  assert.deepEqual(ageOf('Telekom Baskets Bonn vs. FC Bayern München U19 - Testspiel', baskets), [], 'the opponent\'s class');
+  assert.deepEqual(ageOf('FC Bayern München U19 vs. Telekom Baskets Bonn', baskets), []);
+  assert.deepEqual(ageOf('Telekom Baskets Bonn U16 - RheinStars Köln', baskets), ['u17'], 'the club\'s own');
+  assert.deepEqual(ageOf('RheinStars Köln U14 - Telekom Baskets Bonn U16', baskets), ['u17']);
+  assert.deepEqual(ageOf('Bonner SC - FC Hennef 05 U17', bsc), []);
+  assert.deepEqual(ageOf('FC Hennef 05 A-Jugend - Bonner SC', bsc), []);
+  assert.deepEqual(ageOf('Bonner SC-SV Beuel 06 U15', bsc), [], 'a bare hyphen between two names parts them too');
+  // What stands outside the pairing counts whoever comes first: a lead up to a colon, a label, a league code in brackets.
+  assert.deepEqual(ageOf('U14w: BG Bonn 2 - Bonner SV Roleber', roleber), ['u15']);
+  assert.deepEqual(ageOf('B-Junioren Kreisliga: BSV Roleber – SV Beuel 06', roleber), ['u17']);
+  assert.deepEqual(ageOf('SV Beuel 06 - BSV Roleber (U13 Kreisliga)', roleber), ['u13']);
+  assert.deepEqual(ageOf('U17 Pokal - SV Beuel 06 - BSV Roleber', roleber), ['u17']);
+  assert.deepEqual(ageOf('SV Beuel 06 - BSV Roleber - C-Junioren Kreispokal', roleber), ['u15']);
+  // No side names the club, or both do: every class of the title counts — a youth word alone still does not.
+  assert.deepEqual(ageOf('wB3 vs. HV Erftstadt', bsc), ['u17']);
+  assert.deepEqual(ageOf('Bonner SC U17 - Bonner SC U16', bsc), ['u17']);
+  assert.deepEqual(ageOf('TuS Dransdorf - Jugend 07 Bergheim'), []);
+  assert.deepEqual(ageOf('Jugendtraining', bsc), ['nachwuchs'], 'without a pairing the word counts');
+});
+
+test('ageOf: the title alone decides — a tag names no class', () => {
+  assert.equal(ageOf.length, 1, 'the title, and optionally the club');
+  assert.ok(!('age' in fresh('Heimspiel gegen RK Heusenstamm', { tags: ['Jugend', 'U14'] })));
+  assert.deepEqual(fresh('U18 Training', { tags: ['Jugend', 'U16'] }).age, ['u19']);
   assert.deepEqual([underAge('u17'), underAge('u15w'), underAge('u'), underAge('unter')], [17, 15, null, null]);
+});
+
+test('ageOf: a long hostile title costs no more than a short one', () => {
+  const pieces = ['A- und ', 'U 1', 'A-/', 'Jugend ', 'U12-', ' - ', '(', 'mA', 'J1', '6-', 'Kreisliga A Jugend ', 'u', ' vs ', '1 bis '];
+  const start = performance.now();
+  for (const p of pieces) ageOf(p.repeat(Math.ceil(200 / p.length)).slice(0, 200), { name: 'Bonner SC', aliases: ['BSC'] });
+  for (const p of pieces) ageOf(p.repeat(20000));
+  assert.ok(performance.now() - start < 2000, `${Math.round(performance.now() - start)} ms`);
 });
 
 const registry = { sports: [{ id: 'rugby', label: 'Rugby' }], clubs: [] };
@@ -160,21 +286,24 @@ test('a previous state without `age` gets it from the titles, so both sides of `
   assert.ok(events.some((e) => e.age) && legacy.events.every((e) => !('age' in e)));
   const accepted = acceptPrevious(legacy, json('status.json'));
   assert.ok(accepted, 'a state published before the field passes the shape check');
-  const refreshed = accepted.events.map((e) => refreshEvent(e));
+  const refreshed = accepted.events.map((e) => refreshEvent(e, ctx.clubsById));
   assert.deepEqual(refreshed, events, 'the refresh restores the snapshot');
   for (const e of refreshed) assert.deepEqual(Object.keys(e), eventKeys(e), `${e.title}: keys in contract order`);
-  for (const e of events) assert.equal(refreshEvent(e), e, `${e.title}: nothing moves under unchanged rules`);
-  // A class only the tags gave stays until the source answers; one the title gives replaces a stored one.
-  const tagged = fresh('Heimspiel gegen RK Heusenstamm', { tags: ['U14'] });
-  assert.deepEqual(tagged.age, ['u15']);
-  assert.equal(refreshEvent(tagged), tagged);
-  assert.deepEqual(refreshEvent({ ...tagged, title: 'U18 Heimspiel' }).age, ['u19']);
+  for (const e of events) assert.equal(refreshEvent(e, ctx.clubsById), e, `${e.title}: nothing moves under unchanged rules`);
+  // The stored classes are never kept: what the title does not name today goes, what it names comes.
+  const stale = { ...events.find((e) => !e.age && !e.timeUnknown), title: 'Bonner SC - Westfalia Rhynern', age: ['nachwuchs'] };
+  assert.deepEqual(Object.keys(refreshEvent(stale)), EVENT_KEYS, 'a stale class is dropped, key and all');
+  assert.deepEqual(refreshEvent({ ...stale, title: 'U18 Heimspiel' }).age, ['u19']);
+  assert.ok(!('age' in refreshEvent({ ...stale, title: 'Telekom Baskets Bonn vs. FC Bayern München U19', club: 'tbb', age: ['u19'] }, new Map([['tbb', { name: 'Telekom Baskets Bonn' }]]))), 'the club tells the sides apart');
   const dated = { ...events.find((e) => e.timeUnknown), title: 'U12 Turnier' };
   assert.deepEqual(Object.keys(refreshEvent(dated)).slice(-2), ['age', 'timeUnknown']);
 });
 
-test('dedup: two youth classes at the same minute are two teams', () => {
-  const ev = (source, title) => ({ id: `${source}${title}`, club: 'c', sports: ['handball'], title, start: '2026-10-17T15:00:00+02:00', source });
+test('dedup: two youth classes at the same minute are two teams, a youth word alone fits any class', () => {
+  const ev = (source, title) => {
+    const age = ageOf(title);
+    return { id: `${source}${title}`, club: 'c', sports: ['handball'], title, start: '2026-10-17T15:00:00+02:00', source, ...(age.length ? { age } : {}) };
+  };
   const apart = (a, b) => dedupe([ev('c/a', a), ev('c/b', b)], new Map([['c/a', 0], ['c/b', 1]])).dropped === 0;
   assert.ok(apart('Heimspieltag A-Jugend', 'Heimspieltag B-Jugend'));
   assert.ok(apart('mC1 Heimspiel gegen HV Erftstadt', 'wB1 Heimspiel gegen HV Erftstadt'));
@@ -182,6 +311,13 @@ test('dedup: two youth classes at the same minute are two teams', () => {
   assert.ok(!apart('Heimspieltag A-Jugend', 'A-Jugend: Heimspieltag'), 'the same class still merges');
   assert.ok(!apart('Heimspiel U18', 'Heimspiel A-Jugend U18'), 'so do two names of one class');
   assert.ok(!apart('Sommerfest der Jugend', 'Sommerfest'), 'a date only one side calls youth is still one date');
+  // One side names the class, the other only youth: one date.
+  assert.ok(!apart('Open Sunday für Kids', 'Open Sunday für Kids (6-10 Jahre)'));
+  assert.ok(!apart('Jugendtraining', 'Jugendtraining U14'));
+  // Handball's codes: the first letter is the side, the digit the team.
+  assert.ok(apart('mC1 Heimspiel gegen HV Erftstadt', 'wC1 Heimspiel gegen HV Erftstadt'), 'boys and girls of one class');
+  assert.ok(apart('mC1 Heimspiel gegen HV Erftstadt', 'mC2 Heimspiel gegen HV Erftstadt'), 'two teams of one class');
+  assert.ok(!apart('mC1 Heimspiel gegen HV Erftstadt', 'Handball mC1: Heimspiel gegen HV Erftstadt'), 'one team, two sources');
 });
 
 test('hash: `alter` names the group or its classes; the default leaves none', () => {
@@ -219,10 +355,18 @@ test('filter: youth is out by default, in as a group, and each class alone', () 
   assert.equal(applyFilters(events, every({ alter: 'alle', klasse: ['u17'] }), ctx).length, all.length);
 });
 
-test('a date without a readable class is never hidden by the default: every sport keeps its adult dates', () => {
-  const hidden = applyFilters(events, every({}), ctx).filter((e) => !applyFilters([e], every({ alter: 'erwachsene' }), ctx).length);
-  assert.ok(hidden.every((e) => e.age), 'only dates with an age leave the default view');
-  assert.deepEqual(chipCounts(events, every({ alter: 'erwachsene' }), ctx).get('tischtennis'), chipCounts(events, every({}), ctx).get('tischtennis'));
+test('adults, general dates and look-alikes get no class and stay in the default view', () => {
+  for (const title of NONE) {
+    const e = fresh(title);
+    assert.ok(e && !('age' in e), `${title}: ${e?.age}`);
+    assert.deepEqual(applyFilters([e], every({ alter: 'erwachsene' }), ctx), [e], `${title}: shown by default`);
+    assert.deepEqual(applyFilters([e], every({ alter: 'jugend' }), ctx), [], `${title}: not among the youth dates`);
+  }
+  for (const [title, want] of READ) {
+    const e = fresh(title);
+    assert.deepEqual(e.age, want, title);
+    assert.deepEqual(applyFilters([e], every({ alter: 'erwachsene' }), ctx), [], `${title}: out of the default view`);
+  }
 });
 
 test('the class chips count what each class would show, whatever classes are chosen', () => {
@@ -250,7 +394,17 @@ test('subscription: an age has its own feed, the plain feeds keep every age', ()
   assert.deepEqual([subscription(every({ alter: 'jugend' }), ctx, events).file, subscription(every({ alter: 'jugend' }), ctx, events).exact], ['alle_jugend.ics', true]);
 });
 
-test('feed: a youth date is filed under „Jugend“ and its classes', () => {
+test('feed: a youth date is filed under „Jugend“ and its classes — and differs from its form before `age` in that line alone', () => {
+  for (const e of events.filter((x) => x.age)) {
+    const { age, ...old } = e;
+    const [now, then] = [e, old].map((x) => veventLines(x, { dtstamp: '20260901T000000Z', labels: { rugby: 'Rugby', fussball: 'Fußball' } }));
+    assert.equal(now.length, then.length, e.title);
+    const moved = now.filter((line, i) => line !== then[i]);
+    assert.ok(moved.length === 1 && moved[0].startsWith('CATEGORIES:') && moved[0].includes(',Jugend'), `${e.title}: ${moved.join(' | ')}`);
+    const at = now.indexOf(moved[0]);
+    assert.equal(now[at].slice(0, then[at].length), then[at], 'the old categories lead the line');
+  }
+
   const opts = { dtstamp: '20260901T000000Z', labels: { rugby: 'Rugby', fussball: 'Fußball' } };
   const by = (title) => veventLines(events.find((e) => e.title === title), opts).find((l) => l.startsWith('CATEGORIES:'));
   assert.equal(by('U16/U18 Heimturnier'), 'CATEGORIES:Rugby,Spiel,Jugend,A-Jugend,B-Jugend');
