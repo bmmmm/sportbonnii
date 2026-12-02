@@ -56,13 +56,27 @@ function repoFiles() {
 const HOME = ['/ho', 'me/'].join('');
 // A Linux home where a path starts — not the same word inside a URL a fixture captured (a club's page under …/home/…).
 const LINUX_HOME = new RegExp(`(?<![\\w.~%-])${HOME}[\\w.-]+`);
-const LEAKS = [new RegExp(['/Us', 'ers/'].join('')), LINUX_HOME, new RegExp(['git', 'example', 'de'].join('\\.'))];
+// The private forge host comes from outside the repo, never from a literal here:
+// FORGEJO_HOST when set, else the host of FORGEJO_SERVER_URL (set by Forgejo Actions).
+// Neither on a GitHub runner or a bare checkout: the host check is skipped there, and
+// the pre-push leak gate stays the guard against it.
+const FORGE_HOST = (() => {
+  if (process.env.FORGEJO_HOST) return process.env.FORGEJO_HOST.trim();
+  try { return process.env.FORGEJO_SERVER_URL ? new URL(process.env.FORGEJO_SERVER_URL).hostname : ''; } catch { return ''; }
+})();
+const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const LEAKS = [new RegExp(['/Us', 'ers/'].join('')), LINUX_HOME];
+if (FORGE_HOST) LEAKS.push(new RegExp(escapeRe(FORGE_HOST), 'i'));
 
 test('the Linux home pattern fires where a path starts, not inside a URL', () => {
   const leaks = [`${HOME}alice/repos/x`, `cd ${HOME}alice/`, `"cwd": "${HOME}build-01/work"`, `at file://${HOME}a.b/x.mjs:3:1`, `PATH=/usr/bin:${HOME}alice/.local/bin`, `(${HOME}alice/x)`, `HOME=${HOME}alice`];
   for (const text of leaks) assert.match(text, LINUX_HOME);
   const fine = [`https://example.org${HOME}termine/`, `https://www.verein.example:8443${HOME}aktuelles/`, `https://example.org/de${HOME}kontakt/`, `webcal://cal.example${HOME}a.ics`, 'https://example.org/home', `the ${HOME} directory`];
   for (const text of fine) assert.doesNotMatch(text, LINUX_HOME);
+});
+
+test('the private forge host is known to the leak check', { skip: FORGE_HOST ? false : 'FORGEJO_HOST unset (and not on a Forgejo runner)' }, () => {
+  assert.equal(LEAKS.length, 3);
 });
 
 test('no tracked file names a home directory or the private forge host', () => {
