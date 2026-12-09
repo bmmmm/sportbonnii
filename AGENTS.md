@@ -319,7 +319,13 @@ store index — run installs unsandboxed.
   issues new ones with every refresh of its cache → `link`; click-TT names
   none → `start-title`, with the title in the form mytischtennis gave it, so
   the ids outlived the change of source). Setting or changing `uid` moves the
-  source's ids once.
+  source's ids once. Two dates a feed delivers under one UID are both kept
+  (`normalizeAll`, with a warning): the earliest keeps the plain id, each
+  later one gets `sha256(source, id, start)` — no other id moves, the order
+  of delivery does not count. Known limits: such a later date gets a new id
+  when it is moved, or when the earliest leaves the window (the next one
+  takes the plain id); two of them at one start are one too many — the
+  second is left out, named in the warning.
 - Times in events.json are Europe/Berlin wall clock with offset; all-day
   events are dates with an exclusive end. The page slices strings and never
   does timezone maths — the browser gate runs it in New York to prove it

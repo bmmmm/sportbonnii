@@ -351,16 +351,31 @@ test('normalizeAll: an item that throws is skipped with a warning, duplicates co
   assert.equal(r.warnings.length, 2, 'the same date twice is no news');
 });
 
-test('normalizeAll: two dates under one UID — the second is lost, and the warning says so', async () => {
+test('normalizeAll: two dates under one UID are both kept — the earliest under the id it had, the others under one of their own', async () => {
   const registry = await loadRegistry();
   const owner = registry.clubs.find((c) => c.id === 'bsv-roleber');
   const opts = { owner, kind: 'club', source: owner.sources[0], ctx: buildContext(registry), window: { from: '2026-09-01', to: '2027-11-01' } };
   const at = (day, title, uid = 'x') => ({ uid, recurrenceId: '', title, allDay: false, startMs: Date.parse(`2026-10-${day}T17:00:00Z`), endMs: null, tags: [] });
+  const alone = normalizeAll({ events: [at(20, 'Turnier A')] }, opts).events[0].id;
   // A feed without UIDs, or one that gives the same to every event.
-  const r = normalizeAll({ events: [at(20, 'Turnier A'), at(27, 'Turnier B'), at(28, 'Turnier C'), at(20, 'Turnier A')] }, opts);
-  assert.deepEqual(r.events.map((e) => e.title), ['Turnier A']);
-  assert.deepEqual(r.warnings, ['2 dates left out: each has the UID of another date with another start or title — a feed without lasting UIDs needs `uid` in the registry']);
+  const feed = [at(20, 'Turnier A'), at(27, 'Turnier B'), at(28, 'Turnier C'), at(20, 'Turnier A'), at(21, 'Training', 'other')];
+  const r = normalizeAll({ events: feed }, opts);
+  assert.deepEqual(r.events.map((e) => e.title), ['Turnier A', 'Turnier B', 'Turnier C', 'Training'], 'the same date twice is still one');
+  const id = Object.fromEntries(r.events.map((e) => [e.title, e.id]));
+  assert.equal(id['Turnier A'], alone, 'the first keeps the id it has without the others');
+  assert.equal(new Set(Object.values(id)).size, 4);
+  assert.equal(id.Training, normalizeAll({ events: [at(21, 'Training', 'other')] }, opts).events[0].id, 'no other id moves');
+  assert.deepEqual(r.warnings, ['2 dates share the UID of an earlier date: each is kept under an id made from that UID and its start — a feed without lasting UIDs needs `uid` in the registry']);
+  // The ids do not depend on the order of delivery, nor on what else the feed holds.
+  const again = normalizeAll({ events: [at(28, 'Turnier C'), at(27, 'Turnier B'), at(20, 'Turnier A')] }, opts);
+  assert.deepEqual(Object.fromEntries(again.events.map((e) => [e.title, e.id])), { 'Turnier C': id['Turnier C'], 'Turnier B': id['Turnier B'], 'Turnier A': alone });
+  assert.equal(normalizeAll({ events: [at(20, 'Turnier A'), at(28, 'Turnier C')] }, opts).events[1].id, id['Turnier C']);
+  // Two more at one start cannot be told apart by it: the one left over is lost, and the warning says so.
+  const same = normalizeAll({ events: [at(20, 'Turnier A'), at(27, 'Turnier B'), at(27, 'Turnier D')] }, opts);
+  assert.deepEqual(same.events.map((e) => e.title), ['Turnier A', 'Turnier B']);
+  assert.match(same.warnings.join('\n'), /1 date left out: it has the UID and the start of another date/);
   assert.deepEqual(normalizeAll({ events: [at(20, 'Turnier A', 'a'), at(27, 'Turnier B', 'b')] }, opts).warnings, []);
+  for (const e of r.events) assert.deepEqual(checkEvent(e), []);
 });
 
 test('a new build applies placeholder exclusions and unknown times even when a source fails', async () => {

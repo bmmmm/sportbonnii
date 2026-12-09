@@ -28,7 +28,7 @@ import { fileURLToPath } from 'node:url';
 import { loadRegistry, REGISTRY_DIR, fallbackPath } from './registry.mjs';
 import { loadAdapter } from './adapters/index.mjs';
 import { createNet, NetError } from './net.mjs';
-import { buildContext, normalizeEvent, eventKind, homeGame, titleCancels, tidyTitle, excludedEvent, sourceTiming, ageOf } from './model.mjs';
+import { buildContext, normalizeEvent, eventId, eventKind, homeGame, titleCancels, tidyTitle, excludedEvent, sourceTiming, ageOf } from './model.mjs';
 import { sourceWarnings } from './health.mjs';
 import { mergeRun } from './merge.mjs';
 import { formatEventsJson, formatJson, checkEvent, knownEvent, EVENT_KEYS, OPTIONAL_KEYS, eventKeys, STATES } from './contract.mjs';
@@ -358,13 +358,15 @@ export async function run(opts = {}) {
 
 /**
  * An adapter result → unique events.json entries plus warnings. One broken
- * item costs that item, never the source or the run.
+ * item costs that item, never the source or the run. Two dates under one id
+ * (a feed that gives one UID to several events) are both kept: the earliest
+ * keeps the id — the one it has when it comes alone —, each later one gets
+ * an id made from that id and its own start, whatever the order of delivery.
  */
 export function normalizeAll(result, opts) {
-  const seen = new Map();
+  const byId = new Map(); // id → the dates normalised under it
   const events = [];
   const warnings = [...(result.warnings ?? [])];
-  let lost = 0;
   for (const raw of result.events) {
     let e;
     try {
@@ -374,17 +376,33 @@ export function normalizeAll(result, opts) {
       continue;
     }
     if (!e) continue;
-    const first = seen.get(e.id);
-    if (first) {
-      // The same date twice is a repetition; another date under the same id is one the page will not show.
-      if (first.start !== e.start || first.title !== e.title) lost++;
-      continue;
-    }
-    seen.set(e.id, e);
+    const group = byId.get(e.id) ?? byId.set(e.id, []).get(e.id);
+    // The same date twice is a repetition.
+    if (group.some((g) => g.start === e.start && g.title === e.title)) continue;
+    group.push(e);
     events.push(e);
   }
-  if (lost) warnings.push(`${lost} date${lost === 1 ? '' : 's'} left out: each has the UID of another date with another start or title — a feed without lasting UIDs needs \`uid\` in the registry`);
-  return { events, warnings };
+  const taken = new Set(byId.keys());
+  const lost = new Set();
+  let shared = 0;
+  for (const group of byId.values()) {
+    if (group.length === 1) continue;
+    const [, ...later] = group.sort((a, b) => (a.start < b.start ? -1 : a.start > b.start ? 1 : a.title < b.title ? -1 : 1));
+    for (const e of later) {
+      const id = eventId(e.source, e.id, e.start);
+      // Two of them at one start: the start tells them apart no more.
+      if (taken.has(id)) lost.add(e);
+      else {
+        taken.add(id);
+        e.id = id;
+        shared++;
+      }
+    }
+  }
+  const needsUid = 'a feed without lasting UIDs needs `uid` in the registry';
+  if (shared) warnings.push(`${shared} date${shared === 1 ? ' shares' : 's share'} the UID of an earlier date: each is kept under an id made from that UID and its start — ${needsUid}`);
+  if (lost.size) warnings.push(`${lost.size} date${lost.size === 1 ? ' left out: it has' : 's left out: each has'} the UID and the start of another date — ${needsUid}`);
+  return { events: lost.size ? events.filter((e) => !lost.has(e)) : events, warnings };
 }
 
 /** Registry copy for the page: notes stripped. */
