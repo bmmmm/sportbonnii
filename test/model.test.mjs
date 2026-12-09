@@ -110,6 +110,14 @@ test('a title can call the date off with a split verb, a noun or „Kein Trainin
     'Heimspiel - keine Absage', 'Absagefrist Trainingslager']) {
     assert.equal(status(t), 'confirmed', t);
   }
+  // … nor where the words after it ask for one, whatever the first of them is.
+  for (const t of ['Absage-Frist beachten: Turnier', 'Absage möglich bis 1.12.: Turnier', 'Absage der Teilnahme bitte an Trainer', 'Absage rechtzeitig per Mail: Sommerfest',
+    'Absage spätestens Freitag']) {
+    assert.equal(status(t), 'confirmed', t);
+  }
+  for (const t of ['Absage Training 24.12.', 'Training – Absage', 'Absage des Heimspiels am Samstag', 'Absage - Training', 'Absage Training bis auf Weiteres', 'Absage: Training bis Freitag']) {
+    assert.equal(status(t), 'cancelled', t);
+  }
   for (const t of ['Kein Trainingslager ohne Anmeldung', 'Keine Trainingspause in den Ferien', 'Trainingsbetrieb ab 7. Januar']) assert.equal(status(t), 'confirmed', t);
   // The day it falls on has dots of its own; a sentence that ends between the halves still parts them.
   for (const t of ['Training fällt am 24.12. aus', 'Training fällt am 24.12.2026 aus', 'Training fällt vom 22.12. bis 6.1. aus', 'Training fällt am 24. Dezember aus',

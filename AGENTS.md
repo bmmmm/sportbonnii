@@ -138,7 +138,8 @@ store index — run installs unsandboxed.
   dedup reads the event's stored `age`.
   `status` cancelled also from an un-negated cancel word in the title
   (German — also the split verb „fällt … aus", ausgefallen, Ausfall, „kein
-  Training(sbetrieb)", the noun „Absage" at the title's start or end —, or cancelled/canceled/postponed — not „postponed from"). `homeGame` (games only): the title's marker, then a pairing
+  Training(sbetrieb)", the noun „Absage" at the title's start or end, not where
+  the words after it ask for one, „Absage möglich bis …" —, or cancelled/canceled/postponed — not „postponed from"). `homeGame` (games only): the title's marker, then a pairing
   „A - B" / „A vs. B" naming the club on one side (host first; a label before
   or after it, „3. Spieltag - " or „ - Pokal", is no side; nothing spaced: a
   bare hyphen at the club's name, „Bonner SC-SV Beuel 06" — not the club's own
