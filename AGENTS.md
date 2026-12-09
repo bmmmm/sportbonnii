@@ -193,7 +193,7 @@ store index — run installs unsandboxed.
   A previous state from another build (or none known) is classified again
   (`refreshEvent`, see Known limits), so kept events follow today's rules.
 - `pipeline/contract.mjs` — the exact text form of `site/data/*.json` and
-  `checkSiteData`, plus `knownEvent` for reading a previous state a later
+  `checkSiteData` (meta.json's `state` is held to the two files it names), plus `knownEvent` for reading a previous state a later
   build wrote (see Rollback); `pipeline/tz.mjs` — Berlin wall clock via Intl;
   `pipeline/detect.mjs` — detection ladder + CLI; a leading `webcal://` /
   `webcals://` is read and stored as `https://` (`webcalToHttps`, shared
@@ -287,7 +287,12 @@ store index — run installs unsandboxed.
   not the run: `lastModified` is the server's validator echoed verbatim, and
   all three move only when the source does.
 - Only sources with news are re-read: a 304 is honoured only against a state
-  the same build produced for the same window, only for single-request
+  the same build produced for the same window — its three files of one run:
+  meta.json's `state` is the hash of the events.json and status.json written
+  with it (`stateHash`, contract.mjs), and a read-back that does not match
+  (the CDN keeps each file on its own, so two runs can mix) is read as
+  another build's: a full fetch, the kept events classified again. A build
+  from before `state` never reads it —, only for single-request
   adapters (`CONDITIONAL = true`: ical, gancio, jsonld, dav, amphicms — a 304 on TEC page 1
   or an RSS feed would hide changes behind it), and only when events.json
   holds the source's whole delivery (a dedup loser is read in full). A push

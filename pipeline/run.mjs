@@ -14,7 +14,8 @@
 // Last-Modified is asked conditionally, and a 304 keeps its previous events
 // untouched. That reuse needs a previous state produced by the same build
 // ($BUILD_ID, the commit — set by the Pages workflow, unset locally and on a
-// manual full run) for the same window, and events.json holding the source's
+// manual full run) for the same window, read back as one run's three files
+// (meta.json's `state`, the hash of the other two), and events.json holding the source's
 // whole delivery (a dedup loser is read in full). A registry or code change
 // is a new build and refetches everything. Change detection itself (`changed`
 // in status.json) compares the published events with their previous version
@@ -31,7 +32,7 @@ import { createNet, NetError } from './net.mjs';
 import { buildContext, normalizeEvent, eventId, eventKind, homeGame, titleCancels, tidyTitle, excludedEvent, sourceTiming, ageOf } from './model.mjs';
 import { sourceWarnings } from './health.mjs';
 import { mergeRun } from './merge.mjs';
-import { formatEventsJson, formatJson, checkEvent, knownEvent, EVENT_KEYS, OPTIONAL_KEYS, eventKeys, STATES } from './contract.mjs';
+import { formatEventsJson, formatJson, checkEvent, knownEvent, EVENT_KEYS, OPTIONAL_KEYS, eventKeys, STATES, stateHash } from './contract.mjs';
 import { addMonths, berlinDate } from './tz.mjs';
 import { serializeFeed } from '../site/ics.js';
 import { feedVariants, feedEvents, feedFile, feedName } from '../site/state.js';
@@ -130,13 +131,19 @@ export function acceptPrevious(eventsDoc, statusDoc, metaDoc = null, clubsById =
  * is final at once.
  */
 async function readPrevious({ outDir, previousStateUrl, fetchImpl, log, clubsById, sleep }) {
-  const parse = async (name) => JSON.parse(await readFile(join(outDir, name), 'utf8'));
+  const text = (name) => readFile(join(outDir, name), 'utf8');
+  // meta.json counts only with the two files it was written with: its build is what allows conditional requests.
+  const ofOneRun = (evText, stText, metaText) => {
+    let meta = null;
+    try { meta = metaText === null ? null : JSON.parse(metaText); } catch { /* an unreadable meta.json is none */ }
+    if (!meta || meta.state === stateHash(evText, stText)) return meta;
+    if (typeof meta.state === 'string') log('previous state: events.json, status.json and meta.json are not of one run — read as another build\'s (no conditional requests)');
+    return null;
+  };
   let failure = null;
   try {
-    const ev = await parse('events.json');
-    const st = await parse('status.json');
-    const meta = await parse('meta.json').catch(() => null);
-    const ok = acceptPrevious(ev, st, meta, clubsById);
+    const [evText, stText, metaText] = [await text('events.json'), await text('status.json'), await text('meta.json').catch(() => null)];
+    const ok = acceptPrevious(JSON.parse(evText), JSON.parse(stText), ofOneRun(evText, stText, metaText), clubsById);
     if (ok) return { previous: { ...ok, from: 'local' }, failure: null };
     log(`previous state in ${outDir} failed the shape check — ignored`);
     failure = { what: 'the local one failed the shape check' };
@@ -148,13 +155,14 @@ async function readPrevious({ outDir, previousStateUrl, fetchImpl, log, clubsByI
   const get = async (name) => {
     const r = await fetchImpl(new URL(name, base), { signal: AbortSignal.timeout(20_000) });
     if (!r.ok) throw Object.assign(new Error(`HTTP ${r.status} for ${name}`), { status: r.status });
-    return r.json();
+    return r.text();
   };
   let last;
   for (let attempt = 1; attempt <= PREVIOUS_ATTEMPTS; attempt++) {
     if (attempt > 1) await sleep(PREVIOUS_PAUSE_MS);
     try {
-      const ok = acceptPrevious(await get('events.json'), await get('status.json'), await get('meta.json').catch(() => null), clubsById);
+      const [evText, stText, metaText] = [await get('events.json'), await get('status.json'), await get('meta.json').catch(() => null)];
+      const ok = acceptPrevious(JSON.parse(evText), JSON.parse(stText), ofOneRun(evText, stText, metaText), clubsById);
       if (ok) return { previous: { ...ok, from: base }, failure: null };
       log(`previous state at ${base} failed the shape check — ignored`);
       return { previous: null, failure: { what: 'the published one failed the shape check' } };
@@ -416,9 +424,11 @@ async function writeOutputs({ outDir, registry, window, events, status, now, bui
   await mkdir(icsDir, { recursive: true });
   await Promise.all((await readdir(icsDir)).filter((f) => f.endsWith('.ics')).map((f) => rm(join(icsDir, f))));
   const enabled = Object.values(status).filter((s) => s.state !== 'disabled');
+  const eventsText = formatEventsJson({ window, events });
+  const statusText = formatJson(status);
   const files = {
-    'events.json': formatEventsJson({ window, events }),
-    'status.json': formatJson(status),
+    'events.json': eventsText,
+    'status.json': statusText,
     'clubs.json': formatJson(publicRegistry(registry)),
     'sports.json': formatJson({ sports: registry.sports }),
     'meta.json': formatJson({
@@ -426,6 +436,7 @@ async function writeOutputs({ outDir, registry, window, events, status, now, bui
       sourcesOk: enabled.filter((s) => s.state === 'ok' || s.state === 'partial').length,
       sourcesTotal: enabled.length,
       ...(build ? { build } : {}),
+      state: stateHash(eventsText, statusText),
       ...(health.length ? { warnings: health } : {}),
     }),
   };
