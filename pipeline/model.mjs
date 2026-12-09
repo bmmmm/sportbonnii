@@ -170,6 +170,8 @@ const TEAM_WORD = '(?:\\s+(?:damen|herren|frauen|manner|madchen|jungen|jugend|ju
 const TEAM_MARK = `${TEAM_WORD}(?:\\s+\\S{1,4})?${TEAM_WORD}\\s*`;
 const TEAM_BEFORE_HYPHEN = new RegExp(`^${TEAM_MARK}$`);
 const TEAM_AT_END = new RegExp(`^${TEAM_MARK}(?:$|[^\\p{L}\\s])`, 'u');
+// Each hyphen tried reads the whole title: only the first few are (a real pairing holds one or two before its own).
+const MAX_HYPHENS = 8;
 const ALNUM = /[\p{L}\p{N}]/u;
 // What a club's name is joined to in a compound of its own ("BTHV-Turnier in Köln", "Bonner SC-Hallenmasters",
 // "BSC-Jugend beim Cup"): a date or a group of the club, no opponent ("Jugend 07 Bergheim" is one).
@@ -220,7 +222,9 @@ function pairingOf(title, club) {
   });
   // After the club's name and the hyphen stands a name: a capital, and no word the club's own compound ends in.
   const opponent = (side) => /^\p{Lu}/u.test(side) && !COMPOUND_TAIL.test(fold(side));
+  let tried = 0;
   for (const m of parts[0].matchAll(BARE_HYPHEN)) {
+    if (++tried > MAX_HYPHENS) break;
     const found = decided([parts[0].slice(0, m.index), parts[0].slice(m.index + 1)]);
     if (found && atHyphen(found.sides[found.own], found.own === 0) && (found.own === 1 || opponent(found.sides[1]))) return found;
   }

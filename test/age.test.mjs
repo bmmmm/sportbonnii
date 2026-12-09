@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { ageOf, underAge, normalizeEvent, buildContext } from '../pipeline/model.mjs';
+import { ageOf, homeGame, underAge, normalizeEvent, buildContext } from '../pipeline/model.mjs';
 import { refreshEvent, acceptPrevious } from '../pipeline/run.mjs';
 import { dedupe } from '../pipeline/merge.mjs';
 import { checkEvent, eventKeys, formatEventsJson, EVENT_KEYS } from '../pipeline/contract.mjs';
@@ -288,6 +288,9 @@ test('ageOf: a long hostile title costs no more than a short one', () => {
   const start = performance.now();
   for (const p of pieces) ageOf(p.repeat(Math.ceil(200 / p.length)).slice(0, 200), { name: 'Bonner SC', aliases: ['BSC'] });
   for (const p of pieces) ageOf(p.repeat(20000));
+  // … with the club too: only the first hyphens of a title are tried as the one between two names.
+  ageOf('ab-'.repeat(20000), { name: 'Bonner SC', aliases: ['BSC'] });
+  assert.equal(homeGame(`${'Hallen-'.repeat(20)}Bonner SC-SV Beuel 06`, null, { name: 'Bonner SC' }, 'spiel'), null, 'past the hyphens that are tried');
   assert.ok(performance.now() - start < 2000, `${Math.round(performance.now() - start)} ms`);
 });
 
