@@ -181,6 +181,15 @@ const COMPOUND_TAIL = /^\p{L}*(?:turnier|tourney|cup|pokal|masters|open|camp|fes
 // What a feed puts before or after the pairing: the matchday, the round, the competition.
 const PAIR_LABEL = /spieltag|pokal|liga|league|finale|runde|cup|bbl|meisterschaft|play-?off|testspiel|freundschaftsspiel/;
 
+const VS = /\svs\.?\s/i;
+const BRACKETS = /\([^()]*\)/g;
+// What stands beside a spaced dash and is no team (folded): a time, a venue, a training, a group, a date of the
+// club's own, a word that calls it off. Towns end like some of them ("Bergheim", "Krefeld"): -heim and -feld are none.
+const NO_TEAM = new RegExp('\\d{1,2}[:.]\\d{2}|\\d\\s*uhr(?![\\p{L}\\p{N}])|(?<![\\p{L}\\p{N}])(?:mo|di|mi|do|fr|sa|so)\\.?\\s+\\d|(?:mon|diens|donners|frei|sams|sonn)tag|mittwoch'
+  + '|halle\\s*\\d|\\p{L}(?:halle|platz|bad|zentrum|stadion|schule|raum|saal)(?![\\p{L}\\p{N}])|(?:vereins|club|sport)heim'
+  + '|training|turnen|gruppe|anfanger|fortgeschritten|ferien|anmeldung|sitzung|versammlung|workshop|lehrgang|turnier|ausflug'
+  + '|(?:kurs|treff|camp|feier|fest|lager|tag|fahrt|cup|pokal|termin)(?![\\p{L}\\p{N}])|fallt|abgesagt|ausfall|absage', 'u');
+
 /**
  * The pairing a title holds, or null: `sides` — the two halves as written,
  * split where only one of them names the club (its name or an alias) —,
@@ -213,7 +222,9 @@ function pairingOf(title, club) {
       const found = decided([parts.slice(0, i).join(' - '), parts.slice(i).join(' - ')]);
       if (found) return found;
     }
-    return { sides: null, own: null, labels };
+    // No split decides. Two names still make a pairing — a half that is a hall, a time, a group or a date of its
+    // own makes none ("Jugendtraining - Halle 2"): that dash parts no teams.
+    return VS.test(title) || !parts.some((s) => NO_TEAM.test(fold(s.replace(BRACKETS, ' ')))) ? { sides: null, own: null, labels } : null;
   }
   if (!names.length) return null;
   const atHyphen = (side, first) => names.some((n) => {
@@ -579,8 +590,6 @@ function readAges(text, bare) {
 export function teamCodes(title) {
   return [...String(title).matchAll(TEAM_CODE)].map((m) => ({ sex: m[1] ?? m[4], letter: m[2] ?? m[5], number: m[3] ?? m[6] }));
 }
-
-const BRACKETS = /\([^()]*\)/g;
 
 /**
  * The youth age classes of a date (site/kinds.js AGES, oldest first), [] for

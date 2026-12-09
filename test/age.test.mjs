@@ -274,6 +274,20 @@ test('ageOf: in a pairing only the club\'s own side names its class, and a youth
   assert.deepEqual(ageOf('Bonner SC U17 - Bonner SC U16', bsc), ['u17']);
   assert.deepEqual(ageOf('TuS Dransdorf - Jugend 07 Bergheim'), []);
   assert.deepEqual(ageOf('Jugendtraining', bsc), ['nachwuchs'], 'without a pairing the word counts');
+  // A spaced dash before a hall, a time, a group or a festivity parts no teams: the youth word counts …
+  for (const t of ['Jugendtraining - Halle 2', 'Kindertraining – 17:00 Uhr', 'Jugend - Weihnachtsfeier', 'Kinderturnen - Gruppe 1', 'Jugendtraining - fällt aus',
+    'Kids Camp - Herbstferien', 'Schwimmkurs für Kinder - Anfänger', 'Nachwuchs - Sichtungstag', 'Jugend – Sportplatz Roleber', 'Kinder - Sa 10 Uhr', 'Jugend - Hallenturnier',
+    'Jugend - Sporthalle Beuel-Ost', 'Mädchen – ab 18 Uhr', 'Jugend - Kreispokal']) {
+    assert.deepEqual(ageOf(t, bsc), ['nachwuchs'], t);
+    assert.deepEqual(ageOf(t), ['nachwuchs'], t);
+  }
+  // … and between two names it still does not, whatever a name holds.
+  for (const t of ['TuS Dransdorf - Jugend 07 Bergheim', 'Herren - Jugend 07 Bergheim', 'SC Westfalia Kinderhaus - Preußen Münster II', 'JSG Beuel - Kinderhaus Münster',
+    '1. Herren – Jugend 07 Bergheim (Kreispokal)', 'SV Halle - Jugend 07 Bergheim', 'TV Mülheim - Jugend 07 Bergheim', 'Jugend 07 Bergheim vs. Sportplatz-Elf', 'Jugend 07 Bergheim - Marienfeld',
+    'FC Hennef 05 - Jugend 07 Bergheim 2:1', 'Tura Oberdrees - Jugend 07 Bergheim', 'Jugend: SV Beuel 06 - Fortuna Köln']) {
+    assert.deepEqual(ageOf(t, bsc), [], t);
+    assert.deepEqual(ageOf(t), [], t);
+  }
 });
 
 test('ageOf: the title alone decides — a tag names no class', () => {

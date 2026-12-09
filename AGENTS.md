@@ -131,7 +131,10 @@ store index — run installs unsandboxed.
   or a Lizenz; compounds about adults or things are no youth word
   (Jugendleiter, Jugendheim, Kinderbetreuung …). A pairing is read through
   `pairingOf`, which `homeGame` reads too: in one, a youth word alone never
-  counts (an opponent is called „Jugend 07", „Kinderhaus"), and where
+  counts (an opponent is called „Jugend 07", „Kinderhaus"; a spaced dash
+  that no side decides and that stands beside a hall, a time, a group or a
+  date of the club's own is no pairing — `NO_TEAM`: „Jugendtraining - Halle
+  2" is youth), and where
   exactly one side names the club only that side counts, with what stands
   outside the pairing — a label, a lead up to a colon, a league code in
   brackets: „Telekom Baskets Bonn vs. FC Bayern München U19" is the adults'
