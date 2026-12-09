@@ -261,6 +261,8 @@ test('ageOf: in a pairing only the club\'s own side names its class, and a youth
   assert.deepEqual(ageOf('C-Jugend-Turnier des BSV Roleber', roleber), ['u15']);
   assert.deepEqual(ageOf('Jugend-Hallenturnier des Bonner SC', bsc), ['nachwuchs']);
   assert.deepEqual(ageOf('Bonner SC U15-SV Beuel 06', bsc), ['u15'], 'the club\'s own team before the hyphen');
+  assert.deepEqual(ageOf('BSC-Jugend beim Turnier in Köln', bsc), ['nachwuchs'], 'a compound with the club\'s name is no pairing');
+  assert.deepEqual(ageOf('BSC-Jugend 07 Bergheim', bsc), [], 'an opponent called „Jugend 07" is one');
   // What stands outside the pairing counts whoever comes first: a lead up to a colon, a label, a league code in brackets.
   assert.deepEqual(ageOf('U14w: BG Bonn 2 - Bonner SV Roleber', roleber), ['u15']);
   assert.deepEqual(ageOf('B-Junioren Kreisliga: BSV Roleber – SV Beuel 06', roleber), ['u17']);

@@ -166,6 +166,9 @@ const BARE_HYPHEN = /(?<=[\p{L}\p{M}\p{N}.])-(?=\p{L})/gu;
 // What may stand between a club's name and a bare hyphen: its team ("Telekom Baskets Bonn 4-…", "Bonner SC II-…").
 const TEAM_NUMBER = /^(?:\s+\S{1,4})?\s*$/;
 const ALNUM = /[\p{L}\p{N}]/u;
+// What a club's name is joined to in a compound of its own ("BTHV-Turnier in Köln", "Bonner SC-Hallenmasters",
+// "BSC-Jugend beim Cup"): a date or a group of the club, no opponent ("Jugend 07 Bergheim" is one).
+const COMPOUND_TAIL = /^\p{L}*(?:turnier|tourney|cup|pokal|masters|open|camp|fest|feier|party|tag|treff|training|spiele?|meisterschaft(?:en)?|liga|lauf|mannschaft|jugend(?!\s*\d)|nachwuchs|damen|herren|frauen|manner|junior(?:en|innen)|senior(?:en|innen)|mitglieder|fans|versammlung|fahrt|abend|event|challenge|trophy|kurs|lehrgang|workshop|lager)(?![\p{L}\p{N}])/u;
 // What a feed puts before or after the pairing: the matchday, the round, the competition.
 const PAIR_LABEL = /spieltag|pokal|liga|league|finale|runde|cup|bbl|meisterschaft|play-?off|testspiel|freundschaftsspiel/;
 
@@ -181,7 +184,8 @@ const PAIR_LABEL = /spieltag|pokal|liga|league|finale|runde|cup|bbl|meisterschaf
  * split in vain — and is no pairing. Only a hyphen at the club's name parts
  * two names (the name, at most a team's number, the hyphen — or the hyphen,
  * the name): "U12-Turnier beim Bonner SC" and "BTHV beim Hallen-Cup in Köln"
- * hold a hyphen of their own and are no pairing.
+ * hold a hyphen of their own and are no pairing. Nor is the club's name in a
+ * compound ("BTHV-Turnier in Köln", COMPOUND_TAIL).
  */
 function pairingOf(title, club) {
   const names = [club?.name, ...(club?.aliases ?? [])].filter(Boolean).map(fold);
@@ -209,9 +213,11 @@ function pairingOf(title, club) {
     const at = s.lastIndexOf(n);
     return at >= 0 && !ALNUM.test(s.charAt(at - 1)) && TEAM_NUMBER.test(s.slice(at + n.length));
   });
+  // After the club's name and the hyphen stands a name: a capital, and no word the club's own compound ends in.
+  const opponent = (side) => /^\p{Lu}/u.test(side) && !COMPOUND_TAIL.test(fold(side));
   for (const m of parts[0].matchAll(BARE_HYPHEN)) {
     const found = decided([parts[0].slice(0, m.index), parts[0].slice(m.index + 1)]);
-    if (found && atHyphen(found.sides[found.own], found.own === 0)) return found;
+    if (found && atHyphen(found.sides[found.own], found.own === 0) && (found.own === 1 || opponent(found.sides[1]))) return found;
   }
   return null;
 }

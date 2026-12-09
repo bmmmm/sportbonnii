@@ -417,6 +417,18 @@ test('home: the title marker, then a pairing, the club venue, Bonn, another post
   assert.equal(spiel('Bonner SC II-SV Beuel 06', null, bsc), true, 'a team number between the name and the hyphen');
   assert.equal(spiel('Telekom Baskets Bonn 4-Bonner SC', null, bsc), false);
   assert.equal(spiel('SV Beuel 06 U15-Bonner SC', null, bsc), false);
+  // … and not one that joins the club's name to a word of its own: a compound names no opponent, the place decides.
+  const bthv = { name: 'Bonner THV', aliases: ['BTHV'] };
+  assert.equal(spiel('BTHV-Turnier in Köln', null, bthv), false, 'was a home game: „Turnier in Köln" the guest');
+  assert.equal(spiel('BSC-Turnier', null, bsc), null);
+  assert.equal(spiel('Bonner SC-Hallenmasters in Troisdorf', null, bsc), false);
+  assert.equal(spiel('Bonner SC-Hallenmasters', 'Sportpark Nord, 53117 Bonn', bsc), true, 'the place decides');
+  assert.equal(spiel('BSC-Jugend beim Turnier in Köln', null, bsc), false);
+  assert.equal(spiel('BTHV-Damen: Pokalspiel in Mülheim', null, bthv), false);
+  assert.equal(spiel('BSC-eigenes Turnier in Hennef', null, bsc), false, 'no capital, no name');
+  for (const t of ['Bonner SC-Fortuna Köln', 'Bonner SC-Tura Oberdrees', 'BSC-Jugend 07 Bergheim', 'Bonner SC-Cuprum Köln', 'Bonner SC-Spielvereinigung Porz', 'BSC-Turnerschaft Bonn']) {
+    assert.equal(spiel(t, null, bsc), true, t);
+  }
   assert.equal(spiel('Pokalspiel in Runde 2'), null, 'a capitalised noun after „in" is no place');
   assert.equal(spiel('Meisterschaft in Einzel und Doppel'), null);
   assert.equal(spiel('Turnier in Präsenz'), null);
