@@ -102,6 +102,13 @@ function httpUrl(value, { httpsOnly }) {
   }
 }
 
+/** What a URL asks a server for: its parsed form without the fragment ("https://X.de:443/a#b" is "https://x.de/a"). */
+function requestOf(url) {
+  const u = new URL(url);
+  u.hash = '';
+  return u.href;
+}
+
 // --- one club, one entry ----------------------------------------------------
 // A department ("SSF Bonn Tischtennis") is a sport in its club's `sports`
 // (its calendar a source with `sports`), never an entry of its own. The
@@ -314,8 +321,8 @@ export function validateRegistry({ clubs: clubsDoc, sports: sportsDoc }, { texts
       else sourceIds.add(src.id);
       if (!adapterTypes.includes(src.type)) err(`${sat}: type must be one of ${adapterTypes.join(', ')}`);
       if (!httpUrl(src.url, { httpsOnly: true })) err(`${sat}: url must be an https URL`);
-      else if (sourceUrls.has(src.url)) err(`${sat}: url is already the source ${sourceUrls.get(src.url)}`);
-      else sourceUrls.set(src.url, `${o.id}/${src.id}`);
+      else if (sourceUrls.has(requestOf(src.url))) err(`${sat}: url is already the source ${sourceUrls.get(requestOf(src.url))}`);
+      else sourceUrls.set(requestOf(src.url), `${o.id}/${src.id}`);
       for (const flag of ['enabled', 'expectEmpty', 'midnightTimeUnknown']) {
         if (src[flag] !== undefined && typeof src[flag] !== 'boolean') err(`${sat}: ${flag} must be true or false`);
       }

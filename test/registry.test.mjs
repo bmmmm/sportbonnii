@@ -96,6 +96,11 @@ test('each rule goes red on its own mutant', () => {
     ['tagMap to a sport the club does not have', (c) => { const k = c.clubs.find((x) => x.id === 'bsv-roleber'); k.sources[0].tagMap = { Rugby: 'rugby' }; }, /tagMap maps "Rugby" to "rugby", which is not one of the (club|source)'s sports/],
     ['a source sport twice', (c) => { const k = c.clubs.find((x) => x.id === 'bsv-roleber'); k.sources[0].sports = [k.sports[0], k.sports[0]]; }, /sources\[0\][^\n]*: sports lists a sport twice/],
     ['the same source url twice', (c) => { const [a, b] = c.clubs.filter((x) => x.sources.length); b.sources[0].url = a.sources[0].url; }, /url is already the source /],
+    ['the same source url, written another way', (c) => {
+      const [a, b] = c.clubs.filter((x) => x.sources.length);
+      const u = new URL(a.sources[0].url);
+      b.sources[0].url = `https://${u.host.toUpperCase()}:443${u.pathname}${u.search}#again`;
+    }, /url is already the source /],
     ['an include with the = form', (c) => { c.clubs.find((x) => x.sources.length).sources[0].include = ['=Bonner SC']; }, /include takes plain texts/],
     ['a two-letter alias', (c) => { gamecocks(c).aliases.push('SV'); }, /\(bonn-gamecocks\): alias "SV" is too short to name a club/],
     ['a two-letter alias with dots', (c) => { gamecocks(c).aliases.push('S.V.'); }, /alias "S\.V\." is too short to name a club/],
