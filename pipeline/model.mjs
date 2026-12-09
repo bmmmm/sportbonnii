@@ -122,9 +122,11 @@ const GEGEN_TEAM = new RegExp('(?:^|\\s)gegen\\s+(?:\\S+\\s+)?(?:\\d(?!\\d*(?:(?
 const TEAM_GEGEN = /(?:^|\s)(?:herren|damen|frauen|manner|jugend|mannschaft|team|senioren|u\d{1,2}[mwx]?)\s+gegen\s/;
 
 // A meeting place for a group is a social date, not a training ("Lauftreff" is one).
-const SOCIAL_TREFF = ['treff', 'jugendtreff', 'seniorentreff', 'elterntreff', 'vereinstreff', 'mitgliedertreff', 'helfertreff'];
+const SOCIAL_TREFF = ['treff', 'jugendtreff', 'seniorentreff', 'elterntreff', 'vereinstreff', 'mitgliedertreff', 'helfertreff', 'spieletreff'];
 // The card game, alone or in a compound ("Preisskat", "Skatturnier") — not "Skate", "Skating", "Muskat".
 const SKAT = /(?<!mu)skat(?![ei])/;
+// An evening of games, written with a hyphen ("Spieleabend" in one word holds no bare "Spiele").
+const GAMES_EVENING = /(?<![\p{L}\p{N}])spiele-(?:abend|nachmittag|treff)/u;
 
 // A word ending in -spiel is a match ("Heimspiel", not "Beispiel"); the bare word is one too, but not as one of
 // a pair ("Sport, Spiel und Spaß", "Spiel- und Sportfest", "Spaß & Spiel").
@@ -148,8 +150,8 @@ export function eventKind(title, tags = [], source = null) {
   // A celebration, a trophy handover, a briefing, a party, a board or a card game is no match, whatever else the title says
   // ("Wir feiern … – Jubiläumsspiel" is still one: a word ending in -spiel outweighs the verb, a bare "Spiel" not).
   if (hasWordEnd(t, 'feier') || (hasWhole(t, 'feiern') && !/\p{L}spiel(?![\p{L}\p{N}])/u.test(t))
-    || ['feierstunde', 'ubergabe', 'besprechung', 'brettspiel', 'game night', 'doppelkopf'].some((w) => t.includes(w))
-    || hasWordEnd(t, 'party') || SKAT.test(t)) return 'veranstaltung';
+    || ['feierstunde', 'ubergabe', 'besprechung', 'brettspiel', 'kartenspiel', 'gesellschaftsspiel', 'game night', 'doppelkopf'].some((w) => t.includes(w))
+    || hasWordEnd(t, 'party') || SKAT.test(t) || GAMES_EVENING.test(t)) return 'veranstaltung';
   if (COMPOUND_SPIEL.test(t) || BARE_SPIEL.test(t)
     || ['spieltag', 'turnier', 'tourney', 'meisterschaft', 'championship', 'pokal', 'wettkampf', 'regatta', 'ligatermin'].some((w) => t.includes(w))
     || hasWordEnd(t, 'liga') || hasWordEnd(t, 'finale') || ['vs', 'derby', 'cup', 'game', 'match', 'friendly', 'friendlies'].some((w) => hasWhole(t, w))
