@@ -102,8 +102,9 @@ store index — run installs unsandboxed.
   `MAX_URL` is dropped; a place in capitals throughout is set in title case,
   never with a guessed ß; a word of up to three letters is a code and stays
   unless `CAPS_SMALL`/`CAPS_SHORT` name it).
-  `eventKind`: training > celebration veto (also board and card games, a
-  Treff, a Besprechung) > spiel from title/tags (a compound like Heimspiel, or
+  `eventKind`: training (a Treff only with a sport before it, „Lauftreff",
+  „Rad-Treff"; a „Fantreff" is none) > celebration veto (also board and card
+  games, a Spiele-Treff, a Besprechung) > spiel from title/tags (a compound like Heimspiel, or
   a bare „Spiel" that is not „Spiel und Spaß" / „Spiel- und Sportfest"), else
   the source's `kind`, else veranstaltung.
   `ageOf(title, club)` (the optional `age`, youth classes oldest first):

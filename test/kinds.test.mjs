@@ -115,6 +115,27 @@ const TITLES = [
   ['Muskat-Cup der Herren', 'spiel'],
   ['Skaterhockey-Turnier', 'spiel'],
   ['Inline-Skating Cup', 'spiel'],
+  // a Treff is a training only with a sport before it
+  ['Lauf-Treff am Rhein', 'training'],
+  ['Radtreff', 'training'],
+  ['Rennradtreff Kottenforst', 'training'],
+  ['Schwimmtreff', 'training'],
+  ['Nordic-Walking-Treff', 'training'],
+  ['Wandertreff Siebengebirge', 'training'],
+  ['Radlertreff', 'training'],
+  ['MTB-Treff', 'training'],
+  ['Volleyballtreff für alle', 'training'],
+  ['Lauf- und Radtreff', 'training'],
+  ['Frauentreff', 'veranstaltung'],
+  ['Fantreff vor dem Stadion', 'veranstaltung'],
+  ['Stammtischtreff', 'veranstaltung'],
+  ['Neumitglieder-Treff', 'veranstaltung'],
+  ['Ehrenamtstreff im Clubhaus', 'veranstaltung'],
+  ['Kaffeetreff', 'veranstaltung'],
+  ['Trainertreff', 'veranstaltung'],
+  ['Kameradentreff', 'veranstaltung'],
+  ['Treff der Abteilungen', 'veranstaltung'],
+  ['Fantreff zum Pokalspiel', 'spiel'],
 ];
 
 test('eventKind: real titles', () => {

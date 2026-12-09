@@ -121,8 +121,10 @@ const GEGEN_TEAM = new RegExp('(?:^|\\s)gegen\\s+(?:\\S+\\s+)?(?:\\d(?!\\d*(?:(?
   + `(?![\\p{L}\\p{N}-]*${ABSTRACT.source.slice(0, -1)}(?![\\p{L}\\p{N}]))[\\p{L}\\p{N}])`, 'u');
 const TEAM_GEGEN = /(?:^|\s)(?:herren|damen|frauen|manner|jugend|mannschaft|team|senioren|u\d{1,2}[mwx]?)\s+gegen\s/;
 
-// A meeting place for a group is a social date, not a training ("Lauftreff" is one).
-const SOCIAL_TREFF = ['treff', 'jugendtreff', 'seniorentreff', 'elterntreff', 'vereinstreff', 'mitgliedertreff', 'helfertreff', 'spieletreff'];
+// A Treff is a training when a sport stands before it ("Lauftreff", "Rad-Treff", "Nordic-Walking-Treff"); any
+// other is a meeting place for a group, a social date ("Jugendtreff", "Fantreff", a bare "Treff").
+const TREFF = /(\p{L}+)-?treff(?![\p{L}\p{N}])/gu;
+const SPORT_BEFORE_TREFF = /(?:lauf|laufer|jogging|walk|walking|walker|rad|radler|radfahrer|bike|biker|mtb|schwimm|schwimmer|wander|wanderer|kletter|boulder|skate|skater|skating|ski|paddel|kanu|ruder|segel|tennis|badminton|ball|hockey|rugby|yoga|fitness|gymnastik|turn|tanz|triathlon|sport)$/;
 // The card game, alone or in a compound ("Preisskat", "Skatturnier") — not "Skate", "Skating", "Muskat".
 const SKAT = /(?<!mu)skat(?![ei])/;
 // An evening of games, written with a hyphen ("Spieleabend" in one word holds no bare "Spiele").
@@ -145,7 +147,7 @@ const TEAM_VS = /\b\d\.\s?(damen|herren|frauen|manner|mannschaft)\b.*\s[–-]\s/
 export function eventKind(title, tags = [], source = null) {
   const t = fold([title, ...tags].join(' \n '));
   if (t.includes('training') || t.includes('practice') || ['gym', 'activate', 'sportshall'].some((w) => hasWhole(t, w))
-    || (t.match(/\p{L}*treff(?![\p{L}\p{N}])/gu) ?? []).some((w) => !SOCIAL_TREFF.includes(w))
+    || [...t.matchAll(TREFF)].some((m) => SPORT_BEFORE_TREFF.test(m[1]))
     || hasWordStart(t, 'tryout') || hasWordStart(t, 'try-out')) return 'training';
   // A celebration, a trophy handover, a briefing, a party, a board or a card game is no match, whatever else the title says
   // ("Wir feiern … – Jubiläumsspiel" is still one: a word ending in -spiel outweighs the verb, a bare "Spiel" not).
