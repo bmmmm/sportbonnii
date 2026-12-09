@@ -232,7 +232,9 @@ test('ageOf: a house, a charity or an office named after children or youth is no
 
 test('ageOf: years of membership are no ages', () => {
   for (const t of ['Ehrung für 10-15 Jahre Mitgliedschaft', 'Jubilarehrung (10 bis 15 Jahre Mitgliedschaft)', 'Ehrung: 10-15 Jahre Vereinszugehörigkeit',
-    'Ehrung 10 – 15 Jahre im Verein']) assert.deepEqual(ageOf(t), [], t);
+    'Ehrung 10 – 15 Jahre im Verein', 'Ehrung der Mitglieder mit 10 bis 15 Jahren Mitgliedschaft', 'Ehrung für 10-15 Jahre BSC-Mitgliedschaft',
+    'Ehrung für 10-15 Jahre Clubmitgliedschaft']) assert.deepEqual(ageOf(t), [], t);
+  assert.deepEqual(ageOf('Turnen für Kinder von 6 bis 10 Jahren'), ['u11', 'u9', 'u7']);
   assert.deepEqual(ageOf('Nikolausfeier für SSF Mitglieder (6-10 Jahre)'), ['u11', 'u9', 'u7']);
   assert.deepEqual(ageOf('Kinderturnen für 3-6 Jahre'), ['u7']);
   assert.deepEqual(ageOf('Feriencamp 8-12 Jahre, Mitglieder frei'), ['u13', 'u11', 'u9']);
