@@ -140,10 +140,11 @@ export function mixedScript(text) {
 
 /**
  * A name with fullwidth letters, a ligature or another compatibility form ("ＳＳＦ Bonn", "Sportﬁt"): Latin by
- * its script, and yet not the letters it looks like. Such a name differs from its NFKC form.
+ * its script, and yet not the letters it looks like. Such a name differs from its NFKC form — composed first, so
+ * that an umlaut typed as its letter and the dots ("Bu\u0308rger SV") is none.
  */
 export function compatibilityForm(text) {
-  const t = String(text ?? '');
+  const t = String(text ?? '').normalize('NFC');
   return t !== t.normalize('NFKC');
 }
 

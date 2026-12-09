@@ -155,6 +155,8 @@ test('one club, one entry: what stays valid', () => {
   assert.equal(errorsAfter((c) => { c.clubs.push(club('tt-a', 'TT A', 'https://sites.google.com/view/tt-a'), club('tt-b', 'TT B', 'https://sites.google.com/view/tt-b')); }), '');
   // A department with its own words in front is no prefix match.
   assert.equal(errorsAfter((c) => { c.clubs.push(club('tt-ssf', 'Tischtennis SSF Bonn')); }), '');
+  // An umlaut written as its letter and the dots is no compatibility form (was refused: NFKC composes it).
+  assert.equal(errorsAfter((c) => { c.clubs.push(club('buerger-sv', 'Bu\u0308rger SV', 'https://example.org/')); gamecocks(c).aliases.push('Gamecocks Bo\u0308nn'); }), '');
 });
 
 test('venues and a source kind: what is valid', () => {

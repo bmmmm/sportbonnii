@@ -35,7 +35,7 @@ store index — run installs unsandboxed.
   department guard (`nameKey`, `sameSite`, `departmentConflict`), `--fmt`
   (zero dependencies: the intake bot skips `pnpm install`). Also refused: a
   name or alias mixing Latin with letters of any other script (`mixedScript`)
-  or holding fullwidth and other compatibility forms (not its NFKC form),
+  or holding fullwidth and other compatibility forms (composed, not its NFKC form),
   an alias under three letters, one source URL twice, a `tagMap` sport the
   club does not have, an `include` text in the `=` form.
 - `pipeline/overview.mjs` → `docs/vereine.md` — the generated club overview;
