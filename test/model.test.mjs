@@ -516,6 +516,9 @@ test('text helpers: entities, tags, whitespace', () => {
   assert.equal(decodeEntities('&auml;&szlig;&unknown;'), 'äß&unknown;');
   // Half a character is none: a surrogate's number stays as written, the pair's own number is the character.
   assert.equal(decodeEntities('a&#xD800;b&#55296;c&#xDFFF;d'), 'a&#xD800;b&#55296;c&#xDFFF;d');
+  // … but a pair written as its two halves (a CMS that counts in UTF-16) is the character.
+  assert.equal(decodeEntities('Lauf &#55356;&#57283; am Rhein'), 'Lauf \u{1F3C3} am Rhein');
+  assert.equal(decodeEntities('&#xD83C;&#xDFC3;&#xD83C;x&#xDFC3;'), '\u{1F3C3}&#xD83C;x&#xDFC3;');
   assert.equal(decodeEntities('&#x1F3C9;&#127945;&#xD7FF;&#xE000;'), '🏉🏉\uD7FF\uE000');
 });
 

@@ -18,9 +18,16 @@ const NAMED_ENTITIES = {
 // feed it would come out as U+FFFD).
 const isCharacter = (cp) => Number.isFinite(cp) && cp > 0 && cp <= 0x10ffff && (cp < 0xd800 || cp > 0xdfff);
 
+// A character beyond U+FFFF written as its two halves ("&#55356;&#57283;", a CMS that counts in UTF-16): the high
+// half (U+D800–DBFF) directly before the low one (U+DC00–DFFF), each as a hex or a decimal number.
+const HIGH = '(x0*d[89ab][0-9a-f]{2}|0*(?:5529[6-9]|55[3-9]\\d\\d|56[0-2]\\d\\d|563[01]\\d))';
+const LOW = '(x0*d[c-f][0-9a-f]{2}|0*(?:5632\\d|563[3-9]\\d|56[4-9]\\d\\d|57[0-2]\\d\\d|573[0-3]\\d|5734[0-3]))';
+const HALVES = new RegExp(`&#${HIGH};&#${LOW};`, 'gi');
+const unit = (n) => (/^x/i.test(n) ? Number.parseInt(n.slice(1), 16) : Number.parseInt(n, 10));
+
 /** Decode numeric (&#8211; / &#x2013;) and common named HTML entities. */
 export function decodeEntities(s) {
-  return s.replace(/&(#x?[0-9a-f]+|[a-z]+);/gi, (match, body) => {
+  return s.replace(HALVES, (_, high, low) => String.fromCharCode(unit(high), unit(low))).replace(/&(#x?[0-9a-f]+|[a-z]+);/gi, (match, body) => {
     if (body.startsWith('#x') || body.startsWith('#X')) {
       const cp = Number.parseInt(body.slice(2), 16);
       return isCharacter(cp) ? String.fromCodePoint(cp) : match;
