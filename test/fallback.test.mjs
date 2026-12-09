@@ -165,3 +165,82 @@ test('health: the copy outranks the other notes on a source', () => {
   const got = sourceWarnings({ registry, events: [], status: { 'club/spiele': { state: 'ok', count: 0 } }, today: '2026-10-28', fallbacks: new Map([['club/spiele', 'HTTP 429 Too Many Requests']]) });
   assert.deepEqual(got.map((w) => w.code), ['fallback']);
 });
+
+// scripts/refresh-fallback.sh in a throwaway checkout with two bare remotes; `pnpm` and `node` are stubs
+// (the refresh writes one file), so nothing here reaches a network or a real remote.
+async function scheduledCheckout() {
+  const { execFileSync } = await import('node:child_process');
+  const { chmod } = await import('node:fs/promises');
+  const dir = await mkdtemp(join(tmpdir(), 'sportbonnii-refresh-'));
+  const work = join(dir, 'work');
+  const bin = join(dir, 'bin');
+  const quiet = ['-c', 'user.name=test', '-c', 'user.email=test@example.org', '-c', 'core.hooksPath=/dev/null', '-c', 'commit.gpgsign=false'];
+  const git = (cwd, ...args) => execFileSync('git', [...quiet, ...args], { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+  await mkdir(join(work, 'scripts'), { recursive: true });
+  await mkdir(join(work, 'registry'), { recursive: true });
+  await mkdir(bin);
+  await copyFile(fileURLToPath(new URL('../scripts/refresh-fallback.sh', import.meta.url)), join(work, 'scripts/refresh-fallback.sh'));
+  await chmod(join(work, 'scripts/refresh-fallback.sh'), 0o755);
+  await writeFile(join(work, 'registry/copy.ics'), 'old\n');
+  await writeFile(join(bin, 'pnpm'), '#!/bin/sh\nexit 0\n');
+  await writeFile(join(bin, 'node'), '#!/bin/sh\n[ "$1" = pipeline/fallback.mjs ] && echo new >> registry/copy.ics\nexit 0\n');
+  await chmod(join(bin, 'pnpm'), 0o755);
+  await chmod(join(bin, 'node'), 0o755);
+  git(work, 'init', '--quiet', '--initial-branch=main');
+  git(work, 'add', '.');
+  git(work, 'commit', '--quiet', '-m', 'start');
+  for (const remote of ['first', 'second']) {
+    git(dir, 'init', '--quiet', '--bare', '--initial-branch=main', `${remote}.git`);
+    git(work, 'remote', 'add', remote, join(dir, `${remote}.git`));
+    git(work, 'push', '--quiet', remote, 'main');
+  }
+  const refresh = (...args) => {
+    const env = { ...process.env, PATH: `${bin}:${process.env.PATH}`, GIT_CONFIG_COUNT: '4', GIT_CONFIG_KEY_0: 'user.name', GIT_CONFIG_VALUE_0: 'test', GIT_CONFIG_KEY_1: 'user.email', GIT_CONFIG_VALUE_1: 'test@example.org', GIT_CONFIG_KEY_2: 'core.hooksPath', GIT_CONFIG_VALUE_2: '/dev/null', GIT_CONFIG_KEY_3: 'commit.gpgsign', GIT_CONFIG_VALUE_3: 'false' };
+    try {
+      return { code: 0, out: execFileSync(join(work, 'scripts/refresh-fallback.sh'), args, { cwd: work, env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }) };
+    } catch (err) {
+      return { code: err.status, out: `${err.stdout}${err.stderr}` };
+    }
+  };
+  const head = (remote) => git(join(dir, `${remote}.git`), 'rev-parse', 'main');
+  return { work, git, refresh, head };
+}
+
+test('refresh-fallback.sh publishes its own commit and nothing else: a main with a commit no remote has is refused', async () => {
+  const { work, git, refresh, head } = await scheduledCheckout();
+  const start = git(work, 'rev-parse', 'HEAD');
+
+  // An unpublished commit on main (work in progress, a merge not pushed yet): nothing is refreshed or pushed.
+  await writeFile(join(work, 'notes.txt'), 'not for publishing\n');
+  git(work, 'add', '.');
+  git(work, 'commit', '--quiet', '-m', 'local only');
+  for (const args of [[], ['--dry-run']]) {
+    const refused = refresh(...args);
+    assert.equal(refused.code, 1, refused.out);
+    assert.match(refused.out, /main holds 1 commit\(s\) that no remote has/);
+    assert.equal(git(work, 'status', '--porcelain'), '', 'the refresh never ran');
+  }
+  assert.equal(head('first'), start);
+  assert.equal(head('second'), start);
+
+  // Without it: one commit on top of what the remotes had, on both.
+  git(work, 'reset', '--quiet', '--hard', start);
+  const dry = refresh('--dry-run');
+  assert.equal(dry.code, 0, dry.out);
+  assert.equal(head('first'), start, 'a dry run pushes nothing');
+  git(work, 'checkout', '--quiet', '--', '.');
+  const done = refresh();
+  assert.equal(done.code, 0, done.out);
+  assert.match(done.out, /new copies published/);
+  const published = git(work, 'rev-parse', 'HEAD');
+  assert.equal(git(work, 'rev-parse', 'HEAD~1'), start);
+  assert.equal(head('first'), published);
+  assert.equal(head('second'), published);
+
+  // A remote that lags behind the other is no local-only commit: it is brought up to the published main.
+  git(work, 'push', '--quiet', '--force', 'second', `${start}:main`);
+  const lagging = refresh();
+  assert.equal(lagging.code, 0, lagging.out);
+  assert.equal(git(work, 'rev-parse', 'HEAD~2'), start);
+  assert.equal(head('second'), git(work, 'rev-parse', 'HEAD'));
+});

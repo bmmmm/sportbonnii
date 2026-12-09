@@ -213,7 +213,8 @@ store index — run installs unsandboxed.
   file alone and move only the day. `scripts/refresh-fallback.sh` is the
   scheduled form: fast-forward main from every remote, refresh, and when the
   registry changed (once a day: the day) test, commit and push; no force, no
-  merge.
+  merge, and no start from a main that holds a commit no remote has (the
+  push would publish it).
 - `site/` — shipped byte for byte: `index.html`, `404.html`, `style.css`,
   `app.js` (wiring), `data.js` (the only `fetch`), `state.js` (hash codec,
   filters, chip counts, the feed set and `subscription`, `alsoInBonn`, sole `history` writer; the search via `clipQuery` —

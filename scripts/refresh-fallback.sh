@@ -9,7 +9,8 @@
 # A second run on one day with nothing new at the sources writes, commits and
 # pushes nothing; the first moves at least the day the copies were confirmed.
 # It never forces a push and never merges: a main that has moved apart from a
-# remote stops it with a message.
+# remote stops it with a message, and so does a main with a commit no remote
+# has — the push would publish it along with the copies.
 set -eu
 
 dry=0
@@ -24,6 +25,10 @@ for remote in $remotes; do
   git fetch --quiet "$remote" main
   git merge --quiet --ff-only "$remote/main" || { echo "refresh-fallback: main and $remote/main have moved apart" >&2; exit 1; }
 done
+
+# What is pushed below is main: it may hold nothing but what a remote already has, plus the commit made here.
+ahead=$(git rev-list --count HEAD $(for remote in $remotes; do printf ' ^%s/main' "$remote"; done))
+[ "$ahead" = 0 ] || { echo "refresh-fallback: main holds $ahead commit(s) that no remote has — push or drop them first, nothing refreshed" >&2; exit 1; }
 
 pnpm install --frozen-lockfile --silent
 node pipeline/fallback.mjs
