@@ -218,6 +218,15 @@ test('ageOf: adults, general dates and look-alikes carry none — click-TT\'s E 
   assert.deepEqual(ageOf('SSF Bonn V vs TTC BW Alfter III (E3BK)'), [], 'the click-TT E');
 });
 
+test('ageOf: a house, a charity or an office named after children or youth is no youth date', () => {
+  for (const t of ['Spendenlauf für die Kinderkrebshilfe', 'Benefizturnier zugunsten des Kinderhospizes', 'Tanzabend im Jugendzentrum',
+    'Turnier im Jugendhaus', 'Spende ans Kinderheim', 'Benefizspiel für das Kinderdorf', 'Lauf für das Kinderhilfswerk', 'Termin beim Jugendamt',
+    'Sommerfest der Kinderklinik', 'Vortrag der Jugendhilfe']) assert.deepEqual(ageOf(t), [], t);
+  // … and the words beside them still are
+  for (const t of ['Kinderturnen', 'Kinderhandball', 'Kinder-Weihnachtsfeier', 'Kinderklettern', 'Kinderschwimmen', 'Jugendtraining',
+    'Jugendfeuerwehr-Lauf', 'Jugendzeltlager', 'Jugend-Hallenturnier', 'Jugendabteilung']) assert.deepEqual(ageOf(t), ['nachwuchs'], t);
+});
+
 test('ageOf: real titles keep their classes when the club is known', () => {
   for (const [id, title, want] of REAL) assert.deepEqual(ageOf(title, club(id)), want, `${id}: ${title}`);
 });
