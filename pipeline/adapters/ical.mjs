@@ -59,7 +59,7 @@ function toMs(t, hint) {
 const isUtc = (t) => Boolean(t && !t.isDate && t.zone && t.zone.tzid === 'UTC');
 
 /**
- * EXDATE and RECURRENCE-ID given in UTC, rewritten to the wall clock of a series whose times are converted
+ * EXDATE, RDATE and RECURRENCE-ID given in UTC, rewritten to the wall clock of a series whose times are converted
  * here and not by ical.js: no TZID, one the feed does not define, or one Intl knows — whatever the feed's
  * VTIMEZONE says. ical.js matches an exclusion and an override against the occurrence as it reads it, so
  * "EXDATE:…T170000Z" beside "DTSTART;TZID=Europe/Berlin:…T190000" would exclude nothing where it reads the
@@ -76,7 +76,8 @@ function localiseUtcMarks(vevents) {
     const { zone } = zoneHintOf(series);
     if (!start || start.isDate || !zone) continue;
     const local = (t) => new ICAL.Time({ ...wallParts(t.toUnixTime() * 1000, zone), isDate: false }, start.zone);
-    for (const p of v.getAllProperties('exdate')) {
+    // An RDATE in UTC is a mark as well: the exclusion and the override that name it are matched against it.
+    for (const p of [...v.getAllProperties('exdate'), ...v.getAllProperties('rdate')]) {
       const values = p.getValues();
       if (values.some(isUtc)) p.setValues(values.map((t) => (isUtc(t) ? local(t) : t)));
     }

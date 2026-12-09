@@ -207,4 +207,11 @@ test('a series of RDATEs alone begins with its DTSTART', () => {
   // An EXDATE that names its day takes it out like one that names its time.
   assert.deepEqual(starts(timed('RDATE;TZID=Europe/Berlin:20270410T100000\r\nEXDATE;VALUE=DATE:20270405\r\n')), ['04-10T10:00 Lehrgang']);
   assert.deepEqual(starts(timed('RDATE;TZID=Europe/Berlin:20270410T100000\r\nEXDATE;VALUE=DATE:20270406\r\n')), ['04-05T19:00 Lehrgang', '04-10T10:00 Lehrgang'], 'another day');
+  // RDATEs in UTC are marks like EXDATE and RECURRENCE-ID: the override and the exclusion find their dates.
+  const utc = (zone) => cal(`BEGIN:VEVENT\r\nUID:u\r\nSUMMARY:Lehrgang\r\nDTSTART;TZID=Europe/Berlin:20270405T190000\r\nDTEND;TZID=Europe/Berlin:20270405T210000\r\n`
+    + 'RDATE:20270412T170000Z,20270419T170000Z,20270426T170000Z\r\nEXDATE:20270419T170000Z\r\nEND:VEVENT\r\n'
+    + 'BEGIN:VEVENT\r\nUID:u\r\nSUMMARY:Lehrgang verlegt\r\nRECURRENCE-ID:20270412T170000Z\r\nDTSTART;TZID=Europe/Berlin:20270413T200000\r\nEND:VEVENT\r\n', zone);
+  for (const zone of ['', vtz('Europe/Berlin', DAYLIGHT), vtz('Europe/Berlin', STANDARD)]) {
+    assert.deepEqual(starts(utc(zone)), ['04-05T19:00 Lehrgang', '04-13T20:00 Lehrgang verlegt', '04-26T19:00 Lehrgang'], zone || 'no VTIMEZONE');
+  }
 });

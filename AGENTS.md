@@ -324,7 +324,7 @@ store index — run installs unsandboxed.
 - A TZID without VTIMEZONE, a Windows TZID or a floating time is Berlin wall
   clock, never UTC (ical.js would read it as UTC). A TZID Intl knows is
   converted with Intl whatever the feed's VTIMEZONE says; a VTIMEZONE without
-  an observance is taken out of the calendar. EXDATE and RECURRENCE-ID in UTC
+  an observance is taken out of the calendar. EXDATE, RDATE and RECURRENCE-ID in UTC
   are rewritten to the series' wall clock wherever the times are converted
   here and not by ical.js (`localiseUtcMarks`: a floating DTSTART, or a TZID
   Intl knows) — else the exclusion would not apply and a moved date would
