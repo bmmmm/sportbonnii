@@ -375,6 +375,12 @@ test('home: the title marker, then a pairing, the club venue, Bonn, another post
   assert.equal(spiel('Spieltag: zu Gast beim TV Geislar'), false, '„bei" with its article');
   assert.equal(spiel('Herren zu Gast beim Godesberger TV', 'Pennenfeldhalle, Bonn'), false);
   assert.equal(spiel('Gastgeber beim Turnier der Stadtmeister', 'Sportpark Nord, 53117 Bonn'), true, 'the host is no guest');
+  // … and the guest is the other side where the host named is the club itself.
+  const hostClub = { name: 'Bonner SC', aliases: ['BSC'] };
+  assert.equal(spiel('Fortuna Köln zu Gast beim Bonner SC', 'Sportpark Nord, 53117 Bonn', hostClub), true);
+  assert.equal(spiel('Spitzenspiel: SV Beuel zu Gast beim BSC', null, hostClub), true);
+  assert.equal(spiel('Fortuna Köln zu Gast bei Bonner SC II', null, hostClub), true);
+  assert.equal(spiel('BSC zu Gast beim SV Beuel 06', 'Sportplatz, 53225 Bonn', hostClub), false);
   assert.equal(spiel('Herren: Heim gegen TuS Pützchen'), true);
   assert.equal(spiel('U16W Home Game vs. St. Pauli'), true);
   assert.equal(spiel('Heimspiel gegen RK Heusenstamm'), true);

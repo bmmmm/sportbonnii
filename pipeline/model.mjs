@@ -234,7 +234,10 @@ function pairingSide(title, club) {
 export function homeGame(title, location, club, kind) {
   if (kind !== 'spiel') return null;
   const t = fold(title);
-  if (hasWordStart(t, 'auswarts') || hasWhole(t, 'away') || hasWhole(t, 'gast bei') || hasWhole(t, 'gast beim')) return false;
+  if (hasWordStart(t, 'auswarts') || hasWhole(t, 'away')) return false;
+  // "zu Gast bei(m) …": away — unless the host named is the club itself ("Fortuna Köln zu Gast beim Bonner SC").
+  const host = /(?<![\p{L}\p{N}])gast beim? (.+)/u.exec(t)?.[1];
+  if (host) return [club?.name, ...(club?.aliases ?? [])].some((n) => n && hasWhole(host, fold(n)));
   if (hasWhole(t, 'heim') || hasWhole(t, 'home') || hasWordStart(t, 'heimspiel') || hasWordStart(t, 'heimturnier')) return true;
   const side = pairingSide(title, club);
   if (side !== null) return side;
