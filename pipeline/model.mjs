@@ -163,8 +163,13 @@ export function eventKind(title, tags = [], source = null) {
 // Read on the title as written (the age classes need its capitals), so "VS" is matched as such.
 const PAIR_SEP = /\s(?:[-–—:]|vs\.?)\s/gi;
 const BARE_HYPHEN = /(?<=[\p{L}\p{M}\p{N}.])-(?=\p{L})/gu;
-// What may stand between a club's name and a bare hyphen: its team ("Telekom Baskets Bonn 4-…", "Bonner SC II-…").
-const TEAM_NUMBER = /^(?:\s+\S{1,4})?\s*$/;
+// What may stand after a club's name at a bare hyphen: its team, a number or a word ("Telekom Baskets Bonn 4-…",
+// "Bonner SC II-…", "Bonner SC Damen-…", "… 2. Herren") — up to the hyphen before it, and behind the hyphen up to
+// the title's end or a mark ("…-Bonner SV Roleber, 106B501").
+const TEAM_WORD = '(?:\\s+(?:damen|herren|frauen|manner|madchen|jungen|jugend|junior(?:en|innen)|senior(?:en|innen)|mixed))?';
+const TEAM_MARK = `${TEAM_WORD}(?:\\s+\\S{1,4})?${TEAM_WORD}\\s*`;
+const TEAM_BEFORE_HYPHEN = new RegExp(`^${TEAM_MARK}$`);
+const TEAM_AT_END = new RegExp(`^${TEAM_MARK}(?:$|[^\\p{L}\\s])`, 'u');
 const ALNUM = /[\p{L}\p{N}]/u;
 // What a club's name is joined to in a compound of its own ("BTHV-Turnier in Köln", "Bonner SC-Hallenmasters",
 // "BSC-Jugend beim Cup"): a date or a group of the club, no opponent ("Jugend 07 Bergheim" is one).
@@ -182,8 +187,8 @@ const PAIR_LABEL = /spieltag|pokal|liga|league|finale|runde|cup|bbl|meisterschaf
  * Without a spaced separator a bare hyphen between two names is tried
  * ("Bonner SV Roleber-Telekom Baskets Bonn 5"), so "Blau-Weiss Bonn" is
  * split in vain — and is no pairing. Only a hyphen at the club's name parts
- * two names (the name, at most a team's number, the hyphen — or the hyphen,
- * the name): "U12-Turnier beim Bonner SC" and "BTHV beim Hallen-Cup in Köln"
+ * two names (the name, at most its team, the hyphen — or the hyphen, the
+ * name, at most its team): "U12-Turnier beim Bonner SC" and "BTHV beim Hallen-Cup in Köln"
  * hold a hyphen of their own and are no pairing. Nor is the club's name in a
  * compound ("BTHV-Turnier in Köln", COMPOUND_TAIL).
  */
@@ -209,9 +214,9 @@ function pairingOf(title, club) {
   if (!names.length) return null;
   const atHyphen = (side, first) => names.some((n) => {
     const s = fold(side);
-    if (!first) return s.startsWith(n) && !ALNUM.test(s.charAt(n.length));
+    if (!first) return s.startsWith(n) && !ALNUM.test(s.charAt(n.length)) && TEAM_AT_END.test(s.slice(n.length));
     const at = s.lastIndexOf(n);
-    return at >= 0 && !ALNUM.test(s.charAt(at - 1)) && TEAM_NUMBER.test(s.slice(at + n.length));
+    return at >= 0 && !ALNUM.test(s.charAt(at - 1)) && TEAM_BEFORE_HYPHEN.test(s.slice(at + n.length));
   });
   // After the club's name and the hyphen stands a name: a capital, and no word the club's own compound ends in.
   const opponent = (side) => /^\p{Lu}/u.test(side) && !COMPOUND_TAIL.test(fold(side));
