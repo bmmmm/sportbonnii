@@ -14,7 +14,10 @@
 //
 // EXDATE and RECURRENCE-ID in UTC beside a wall-clock DTSTART that ical.js
 // reads as floating name no occurrence for it (it compares the wall clocks):
-// `localiseUtcMarks` rewrites them to the series' wall clock first.
+// `localiseUtcMarks` rewrites them to the series' wall clock first. UTC by a
+// name (TZID=Etc/UTC) is UTC with a Z (`utcMarksByName`). An RDATE of periods
+// is read as its starts, each with its own end (`flattenPeriods`); a series
+// with a wall-clock DTSTART and a DTEND in UTC keeps its length (`mixedLength`).
 //
 // ical.js resolves an undefined TZID as floating and its toUnixTime() then
 // reads the wall clock as UTC — hours off. Recurring series stay correct
@@ -86,6 +89,65 @@ function localiseUtcMarks(vevents) {
   }
 }
 
+// UTC by a name ("EXDATE;TZID=Etc/UTC:…T170000"): ical.js knows "UTC" and "GMT" alone and reads the others as floating.
+const UTC_TZID = /^(?:etc\/)?(?:utc|gmt|uct|zulu)$/i;
+
+/** EXDATE, RDATE and RECURRENCE-ID whose TZID names UTC, rewritten to UTC times — the marks localiseUtcMarks reads. */
+function utcMarksByName(vevents) {
+  const utc = (t) => (t instanceof ICAL.Time && !t.isDate
+    ? new ICAL.Time({ year: t.year, month: t.month, day: t.day, hour: t.hour, minute: t.minute, second: t.second, isDate: false }, ICAL.Timezone.utcTimezone) : t);
+  for (const v of vevents) {
+    for (const p of [...v.getAllProperties('exdate'), ...v.getAllProperties('rdate'), ...v.getAllProperties('recurrence-id')]) {
+      if (p.type === 'period' || !UTC_TZID.test(String(p.getParameter('tzid') ?? ''))) continue;
+      if (p.name === 'recurrence-id') p.setValue(utc(p.getFirstValue()));
+      else p.setValues(p.getValues().map(utc));
+      p.removeParameter('tzid');
+    }
+  }
+}
+
+// Where an "RDATE;VALUE=PERIOD" was: the series' component → its periods (start, and end or duration).
+const periodsOf = new WeakMap();
+
+/**
+ * "RDATE;VALUE=PERIOD:start/end,start/duration" becomes a plain RDATE of the starts — ical.js expands no periods
+ * (the event was skipped: "Invalid time value") —, and the periods are kept for the ends (expandSeries).
+ */
+function flattenPeriods(vevents) {
+  for (const v of vevents) {
+    for (const p of v.getAllProperties('rdate')) {
+      if (p.type !== 'period') continue;
+      const periods = p.getValues().filter((x) => x instanceof ICAL.Period && x.start);
+      periodsOf.set(v, [...(periodsOf.get(v) ?? []), ...periods]);
+      p.resetType('date-time');
+      p.setValues(periods.map((x) => x.start));
+    }
+  }
+}
+
+/** How long each period of a series lasts, by the instant it starts at. */
+function periodLengths(master, hint) {
+  const lengths = new Map();
+  for (const x of periodsOf.get(master.component) ?? []) {
+    const at = toMs(x.start, hint);
+    const ms = x.end ? toMs(x.end, hint) - at : x.duration ? x.duration.toSeconds() * 1000 : null;
+    if (ms !== null && ms > 0) lengths.set(at, ms);
+  }
+  return lengths;
+}
+
+/**
+ * The length of a series' dates where its DTSTART is a wall clock and its DTEND a UTC time: ical.js takes the
+ * difference of the two as it reads them — the wall clock as UTC — and every date ends hours off, or before it
+ * starts. Null where both are of one kind: ical.js adds its own duration to the wall clock then.
+ */
+function mixedLength(master, hint) {
+  const start = master.startDate;
+  const end = master.component.getFirstProperty('dtend')?.getFirstValue();
+  if (!start || start.isDate || isUtc(start) || !isUtc(end)) return null;
+  return Math.max(0, toMs(end, hint) - toMs(start, hint));
+}
+
 const dateOf = (t) => `${pad(t.year, 4)}-${pad(t.month)}-${pad(t.day)}`;
 
 function isJcalList(parsed) {
@@ -120,6 +182,8 @@ export function parseIcal(text, { startMs, endMs }) {
     if (tz.tzid) ICAL.TimezoneService.register(tz);
   }
   try {
+    flattenPeriods(sub('vevent'));
+    utcMarksByName(sub('vevent'));
     localiseUtcMarks(sub('vevent'));
   } catch (err) {
     warnings.push(`UTC exclusions kept as given: ${err instanceof Error ? err.message : String(err)}`);
@@ -222,7 +286,9 @@ function ownStart(master, hint) {
 function expandSeries(master, hint, startMs, endMs, maxInstances, budget, warnings) {
   const out = [];
   const emitted = new Set();
-  const durationMs = Math.max(0, master.duration.toSeconds() * 1000);
+  const mixed = mixedLength(master, hint);
+  const periods = periodLengths(master, hint);
+  const durationMs = Math.max(mixed ?? Math.max(0, master.duration.toSeconds() * 1000), ...periods.values());
   const anchor = fastForwardAnchor(master, hint, startMs - durationMs);
   const iter = anchor ? master.iterator(anchor) : master.iterator();
   let first = ownStart(master, hint);
@@ -252,6 +318,9 @@ function expandSeries(master, hint, startMs, endMs, maxInstances, budget, warnin
     }
     const itemHint = occ.item === master ? hint : zoneHintOf(occ.item.component);
     const raw = toRaw(occ.item, occ.startDate, occ.endDate, ridOf(occ.recurrenceId, hint), itemHint);
+    // The series' own date ends by its period, or by the length ical.js could not tell.
+    const length = occ.item === master && !raw.allDay ? periods.get(slot) ?? mixed : null;
+    if (length != null) raw.endMs = raw.startMs + length;
     if (!overlaps(raw, startMs, endMs)) continue;
     if (out.length >= maxInstances) {
       warnings.push(`series ${master.uid}: capped at ${maxInstances} instances`);
