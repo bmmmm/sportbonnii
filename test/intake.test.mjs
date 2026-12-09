@@ -307,7 +307,12 @@ test('a detected address is held to the rules of a typed one: https, no credenti
 test('a name mixing scripts is refused in the form\'s own words', async () => {
   const r = await validate({ body: fx('new-club.md').replace('Turnverein Kessenich', 'Turnverein Kessenicһ'), number: 21, detect: icsFound });
   assert.equal(r.ok, false);
-  assert.match(r.problems.join('\n'), /mischt lateinische mit kyrillischen/);
+  assert.match(r.problems.join('\n'), /mischt lateinische Buchstaben mit denen einer anderen Schrift/);
+  for (const name of ['Turnverein Kessenic\u0570', 'Turnverein \uFF2Bessenich', 'Turnverein Kessenich \u2163']) {
+    const again = await validate({ body: fx('new-club.md').replace('Turnverein Kessenich', name), number: 21, detect: icsFound });
+    assert.equal(again.ok, false, name);
+    assert.match(again.problems.join('\n'), /einer anderen Schrift|Sonderformen/, name);
+  }
 });
 
 test('a long list of problems stays a comment GitHub accepts', () => {

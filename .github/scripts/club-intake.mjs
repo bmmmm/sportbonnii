@@ -35,7 +35,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import {
-  validateRegistry, readRegistry, canonicalJson, canonicalClubs, departmentConflict, nameKey, siteOf, mixedScript, DISTRICTS, REGISTRY_DIR,
+  validateRegistry, readRegistry, canonicalJson, canonicalClubs, departmentConflict, nameKey, siteOf, mixedScript, compatibilityForm, DISTRICTS, REGISTRY_DIR,
 } from '../../pipeline/registry.mjs';
 import { renderOverview } from '../../pipeline/overview.mjs';
 import { detectSource, sourceSnippet, webcalToHttps } from '../../pipeline/detect.mjs';
@@ -98,7 +98,8 @@ function nameFits(text, subject, problems) {
   if (text.length > MAX_NAME) problems.push(`${subject} ist länger als ${MAX_NAME} Zeichen.`);
   else if (/[@`<>{}[\]\\|#*_~]/.test(text)) problems.push(`${subject} enthält Zeichen, die in einem Namen nicht vorkommen (@ \` < > { } [ ] \\ | # * _ ~).`);
   else if (INVISIBLE.test(text)) problems.push(`${subject} enthält unsichtbare Zeichen (Steuer- oder Formatzeichen) – bitte neu eintippen.`);
-  else if (mixedScript(text)) problems.push(`${subject} mischt lateinische mit kyrillischen oder griechischen Buchstaben – bitte neu eintippen.`);
+  else if (compatibilityForm(text)) problems.push(`${subject} enthält Sonderformen von Zeichen (etwa Buchstaben in voller Breite oder Ligaturen) – bitte neu eintippen.`);
+  else if (mixedScript(text)) problems.push(`${subject} mischt lateinische Buchstaben mit denen einer anderen Schrift – bitte neu eintippen.`);
   else return true;
   return false;
 }

@@ -130,12 +130,21 @@ export function nameKey(s) {
 }
 
 /**
- * A name that mixes Latin letters with Cyrillic or Greek ones ("SSF Bоnn" with a Cyrillic о): it reads like
- * a listed club and compares as another. No club in Bonn is written so.
+ * A name that mixes Latin letters with those of any other script ("SSF Bоnn" with a Cyrillic о, an Armenian օ):
+ * it reads like a listed club and compares as another. No club in Bonn is written so.
  */
 export function mixedScript(text) {
   const t = String(text ?? '');
-  return /\p{Script=Latin}/u.test(t) && /[\p{Script=Cyrillic}\p{Script=Greek}]/u.test(t);
+  return /\p{Script=Latin}/u.test(t) && /(?![\p{Script=Latin}\p{Script=Common}\p{Script=Inherited}])\p{L}/u.test(t);
+}
+
+/**
+ * A name with fullwidth letters, a ligature or another compatibility form ("ＳＳＦ Bonn", "Sportﬁt"): Latin by
+ * its script, and yet not the letters it looks like. Such a name differs from its NFKC form.
+ */
+export function compatibilityForm(text) {
+  const t = String(text ?? '');
+  return t !== t.normalize('NFKC');
 }
 
 /** Host (lowercase, without www.) and path (lowercase, no trailing slash) of a URL; null when it has no host. */
@@ -280,7 +289,8 @@ export function validateRegistry({ clubs: clubsDoc, sports: sportsDoc }, { texts
     else if (ownerIds.has(o.id)) err(`${at}: duplicate id "${o.id}"`);
     else ownerIds.add(o.id);
     if (!isText(o.name)) err(`${at}: name must be non-empty text`);
-    else if (mixedScript(o.name)) err(`${at}: name mixes Latin with Cyrillic or Greek letters`);
+    else if (compatibilityForm(o.name)) err(`${at}: name holds fullwidth or other compatibility forms (it is not its NFKC form)`);
+    else if (mixedScript(o.name)) err(`${at}: name mixes Latin letters with those of another script`);
     if (!httpUrl(o.website, { httpsOnly: false })) err(`${at}: website must be an http(s) URL`);
 
     let ownSports = null;
@@ -301,7 +311,8 @@ export function validateRegistry({ clubs: clubsDoc, sports: sportsDoc }, { texts
           const key = nameKey(a);
           // An alias names the club in a platform's titles: two characters ("SV") would name every other club too.
           if (key.replace(/[^\p{L}\p{N}]/gu, '').length < MIN_ALIAS) err(`${at}: alias "${a}" is too short to name a club (at least ${MIN_ALIAS} letters or digits)`);
-          if (mixedScript(a)) err(`${at}: alias "${a}" mixes Latin with Cyrillic or Greek letters`);
+          if (compatibilityForm(a)) err(`${at}: alias "${a}" holds fullwidth or other compatibility forms (it is not its NFKC form)`);
+          else if (mixedScript(a)) err(`${at}: alias "${a}" mixes Latin letters with those of another script`);
           if (key && first.has(key)) err(`${at}: aliases lists "${a}" twice${first.get(key) === a ? '' : ` (as "${first.get(key)}")`}`);
           else first.set(key, a);
         }
