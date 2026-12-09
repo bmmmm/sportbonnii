@@ -301,7 +301,12 @@ store index — run installs unsandboxed.
   ETags on 2026-11-30: bonn.jetzt and SSF Bonn's three floorball feeds);
   `changed` compares content, no server needed.
   Known limits: a server with volatile validators makes status.json move
-  with it, and `changed` also moves when our own normalisation changes
+  with it; `changed` is measured on what is published, so it also moves for
+  a source that delivered nothing new when one of its copies begins to win
+  its dedup contest (the club's own calendar drops the date, or fails past
+  the retention) — the copy is published for the first time, and
+  events.json holds no dedup loser to compare it with, only their number
+  (status `count`); and `changed` also moves when our own normalisation changes
   (title furniture, kind, home, age and cancellation excepted: `refreshEvent`
   tidies the title and re-derives the others on both sides — the title's kind only where it outranks the stored one, a
   cancellation only ever added, the age always replaced by the title's (a stored class the title does not give goes) —; a rule that lowers a kind or narrows
