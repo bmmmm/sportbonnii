@@ -186,6 +186,9 @@ test('dates: ranges, days and German formatting from string parts', () => {
   assert.equal(formatTime(events.find((e) => e.title === 'Critical Mass Bonn')), '18:00');
   assert.ok(overlaps(camp, '2026-10-29', '2026-10-29') && !overlaps(camp, '2026-10-30', null));
   assert.deepEqual(eventDays({ allDay: false, start: '2026-10-20T20:00:00+02:00', end: '2026-10-21T00:00:00+02:00' }), ['2026-10-20', '2026-10-20'], 'midnight end closes the day before');
+  const toMidnight = { allDay: false, start: '2026-12-05T10:00:00+01:00', end: '2026-12-08T00:00:00+01:00' };
+  assert.deepEqual([eventDays(toMidnight)[1], formatSpan(toMidnight, 2026)], ['2026-12-07', 'bis Mo., 7. Dez.'], 'and is no hour of that day: „…, 00:00" ended the date a day early');
+  assert.equal(formatSpan({ allDay: false, start: '2026-12-05T20:00:00+01:00', end: '2026-12-06T02:00:00+01:00' }, 2026), 'bis So., 6. Dez., 02:00');
   assert.equal(formatCheckedAt('2026-10-12T04:23:00Z', new Date('2026-10-14T10:00:00Z')), '12. Okt., 06:23 Uhr');
   assert.equal(formatCheckedAt('2026-10-13T16:05:00Z', new Date('2026-10-14T10:00:00Z')), 'gestern, 18:05 Uhr');
 });

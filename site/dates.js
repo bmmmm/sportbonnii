@@ -121,10 +121,13 @@ export function formatTime(e) {
   return first === last ? `${start}–${hm(e.end)}` : start;
 }
 
-/** 'bis Do., 29. Okt.' for events spanning several days, else ''. */
+/**
+ * 'bis Do., 29. Okt.' for events spanning several days, else ''. An end at midnight closes the day before and is
+ * given without its hour: "bis Mo., 7. Dez., 00:00" would end the date a day early.
+ */
 export function formatSpan(e, refYear) {
   const [first, last] = eventDays(e);
-  return first === last ? '' : `bis ${formatShortDate(last, refYear)}${e.allDay || !e.end ? '' : `, ${hm(e.end)}`}`;
+  return first === last ? '' : `bis ${formatShortDate(last, refYear)}${e.allDay || !e.end || hm(e.end) === '00:00' ? '' : `, ${hm(e.end)}`}`;
 }
 
 /** Relative wording for the check timestamp: 'heute, 12:23', 'gestern, 18:05', '12. Okt., 06:23'. */
