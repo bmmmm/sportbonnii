@@ -460,6 +460,10 @@ test('home: the title marker, then a pairing, the club venue, Bonn, another post
   assert.equal(spiel('BSC-Jugend beim Turnier in Köln', null, bsc), false);
   assert.equal(spiel('BTHV-Damen: Pokalspiel in Mülheim', null, bthv), false);
   assert.equal(spiel('BSC-eigenes Turnier in Hennef', null, bsc), false, 'no capital, no name');
+  // A club that writes its name in lower case is a name all the same; an inflected word in lower case is none.
+  const tbb = { name: 'Telekom Baskets Bonn' };
+  for (const t of ['Telekom Baskets Bonn-ratiopharm ulm', 'Telekom Baskets Bonn-ratiopharm Ulm']) assert.equal(spiel(t, null, tbb), true, `${t} (was null: no capital)`);
+  assert.equal(spiel('BSC-offener Spieltag in Hennef', null, bsc), false);
   for (const t of ['Bonner SC-Fortuna Köln', 'Bonner SC-Tura Oberdrees', 'BSC-Jugend 07 Bergheim', 'Bonner SC-Cuprum Köln', 'Bonner SC-Spielvereinigung Porz', 'BSC-Turnerschaft Bonn']) {
     assert.equal(spiel(t, null, bsc), true, t);
   }

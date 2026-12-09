@@ -241,9 +241,10 @@ function pairingOf(title, club) {
     const at = s.lastIndexOf(n);
     return at >= 0 && !ALNUM.test(s.charAt(at - 1)) && TEAM_BEFORE_HYPHEN.test(s.slice(at + n.length));
   });
-  // On the other side of the hyphen stands a name: a capital, and no word the club's own compound is made of
+  // On the other side of the hyphen stands a name: a capital or a word in lower case that is not inflected
+  // ("ratiopharm ulm", not "BSC-eigenes Turnier"), and no word the club's own compound is made of
   // ("Bonner SC-Hallenmasters", "Jugend-BSC Hallenturnier").
-  const opponent = (side) => /^\p{Lu}/u.test(side) && !COMPOUND_TAIL.test(fold(side));
+  const opponent = (side) => (/^\p{Lu}/u.test(side) || !/^\p{Ll}*(?:e|es|er|en|em)(?![\p{L}\p{N}])/u.test(side)) && !COMPOUND_TAIL.test(fold(side));
   let tried = 0;
   for (const m of parts[0].matchAll(BARE_HYPHEN)) {
     if (++tried > MAX_HYPHENS) break;
