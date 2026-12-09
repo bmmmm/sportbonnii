@@ -181,3 +181,23 @@ test('EXDATE and RECURRENCE-ID in UTC apply to a series whose zone the feed does
   assert.deepEqual(starts(cal(series(';TZID=Europe/Berlin'), vtz('Europe/Berlin', DAYLIGHT))), expected, 'a defined zone, as before');
   assert.deepEqual(starts(cal(series(';TZID=W. Europe Standard Time'))), expected, 'a Windows name');
 });
+
+test('a series of RDATEs alone begins with its DTSTART', () => {
+  // ical.js starts it at the first RDATE: of a tournament over three days, two were published.
+  const days = (extra = '') => cal(`BEGIN:VEVENT\r\nUID:t\r\nSUMMARY:Turniertag\r\nDTSTART;VALUE=DATE:20270405\r\nDTEND;VALUE=DATE:20270406\r\nRDATE;VALUE=DATE:20270410,20270417\r\n${extra}END:VEVENT\r\n`);
+  const dates = (text) => parseIcal(text, windowMs(WINDOW)).events.map((e) => `${e.startDate} ${e.endDate} ${e.title}`).sort();
+  assert.deepEqual(dates(days()), ['2027-04-05 2027-04-06 Turniertag', '2027-04-10 2027-04-11 Turniertag', '2027-04-17 2027-04-18 Turniertag']);
+  assert.deepEqual(dates(days('EXDATE;VALUE=DATE:20270405\r\n')), ['2027-04-10 2027-04-11 Turniertag', '2027-04-17 2027-04-18 Turniertag'], 'unless an EXDATE takes it out');
+  assert.deepEqual(dates(days('RDATE;VALUE=DATE:20270405\r\n')).length, 3, 'named again by an RDATE, it comes once');
+  const timed = (rest) => cal(`BEGIN:VEVENT\r\nUID:r\r\nSUMMARY:Lehrgang\r\nDTSTART;TZID=Europe/Berlin:20270405T190000\r\nDTEND;TZID=Europe/Berlin:20270405T210000\r\n${rest}END:VEVENT\r\n`);
+  assert.deepEqual(starts(timed('RDATE;TZID=Europe/Berlin:20270410T100000,20270411T100000\r\n')), ['04-05T19:00 Lehrgang', '04-10T10:00 Lehrgang', '04-11T10:00 Lehrgang']);
+  assert.deepEqual(starts(timed('RDATE;TZID=Europe/Berlin:20270401T190000\r\n')), ['04-01T19:00 Lehrgang', '04-05T19:00 Lehrgang'], 'an RDATE before it');
+  // Its own override moves it, and every date has an id of its own.
+  const moved = timed('RDATE;TZID=Europe/Berlin:20270410T100000\r\n')
+    .replace('END:VCALENDAR', 'BEGIN:VEVENT\r\nUID:r\r\nSUMMARY:Lehrgang verlegt\r\nRECURRENCE-ID;TZID=Europe/Berlin:20270405T190000\r\nDTSTART;TZID=Europe/Berlin:20270406T190000\r\nEND:VEVENT\r\nEND:VCALENDAR');
+  assert.deepEqual(starts(moved), ['04-06T19:00 Lehrgang verlegt', '04-10T10:00 Lehrgang']);
+  const ids = parseIcal(timed('RDATE;TZID=Europe/Berlin:20270410T100000\r\n'), windowMs(WINDOW)).events.map((e) => e.recurrenceId);
+  assert.equal(new Set(ids).size, 2);
+  // With a rule nothing changes: ical.js gives the DTSTART itself.
+  assert.deepEqual(starts(timed('RRULE:FREQ=WEEKLY;COUNT=2\r\nRDATE;TZID=Europe/Berlin:20270420T190000\r\n')), ['04-05T19:00 Lehrgang', '04-12T19:00 Lehrgang', '04-20T19:00 Lehrgang']);
+});

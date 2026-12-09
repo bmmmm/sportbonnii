@@ -199,16 +199,33 @@ function ridOf(t, hint) {
   return t.isDate ? dateOf(t) : new Date(toMs(t, hint)).toISOString();
 }
 
+/**
+ * The DTSTART of a series without an RRULE, where ical.js leaves it out: it starts such a series at its first
+ * RDATE, though the DTSTART is the first date of every series (RFC 5545 §3.8.5.2). Null when an RDATE names
+ * it — ical.js gives it then — or an EXDATE takes it out.
+ */
+function ownStart(master, hint) {
+  const comp = master.component;
+  if (comp.hasProperty('rrule')) return null;
+  const start = master.startDate;
+  const at = toMs(start, hint);
+  const names = (name) => comp.getAllProperties(name).some((p) => p.getValues().some((t) => t instanceof ICAL.Time && toMs(t, hint) === at));
+  return names('rdate') || names('exdate') ? null : start;
+}
+
 function expandSeries(master, hint, startMs, endMs, maxInstances, budget, warnings) {
   const out = [];
   const emitted = new Set();
   const durationMs = Math.max(0, master.duration.toSeconds() * 1000);
   const anchor = fastForwardAnchor(master, hint, startMs - durationMs);
   const iter = anchor ? master.iterator(anchor) : master.iterator();
+  let first = ownStart(master, hint);
   let iterations = 0;
   let truncated = false;
   let next;
-  while ((next = iter.next())) {
+  while ((next = first ?? iter.next())) {
+    const own = next === first;
+    first = null;
     if (budget.remaining <= 0) { budget.exhausted = true; break; }
     budget.remaining--;
     if (++iterations > MAX_ITERATIONS_PER_SERIES) {
@@ -217,7 +234,7 @@ function expandSeries(master, hint, startMs, endMs, maxInstances, budget, warnin
       break;
     }
     const slot = toMs(next, hint);
-    if (slot > endMs) break; // the ORIGINAL slot is monotonic; overrides are not
+    if (slot > endMs && !own) break; // the ORIGINAL slot is monotonic; overrides are not — nor is a DTSTART after its RDATEs
     if (slot + durationMs < startMs) continue;
     let occ = master.getOccurrenceDetails(next);
     // ical.js relates every recurrence-id sibling of the calendar as an
