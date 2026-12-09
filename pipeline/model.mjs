@@ -453,8 +453,8 @@ const MAX_LIST = 6;
 // with a J the number may be missing ("wJB"). A bare "mA" is no code ("Vitamin mA"): every team of the one
 // handball schedule read (2026-11-30, 361 dates) carries its number.
 const TEAM_CODE = new RegExp(`${WORD_START}(?:([mwg])([A-G])(\\d)|([mw])J([A-G])(\\d?))${NOT_WORD}`, 'gu');
-// "(6-10 Jahre)": the ages themselves; a child of 10 plays under 11.
-const YEARS = /(?<![\p{L}\p{N}])(\d{1,2})\s?(?:[-–]|bis)\s?(\d{1,2})\s+Jahre/gu;
+// "(6-10 Jahre)": the ages themselves; a child of 10 plays under 11. Years in the club are none ("10-15 Jahre Mitgliedschaft").
+const YEARS = /(?<![\p{L}\p{N}])(\d{1,2})\s?(?:[-–]|bis)\s?(\d{1,2})\s+Jahre(?!\s+(?:Mitglied|Vereins|im\s+Verein|Zugehörigkeit|Treue))/gu;
 // Handball's youngest, up to 8 years: the F-Jugend's band.
 const MINIS = new RegExp(`${WORD_START}Minis${NOT_WORD}`, 'u');
 // Youth by a word alone. "Jugendliche" in a title is a topic ("Gesundheit von Kindern und Jugendlichen"), as is

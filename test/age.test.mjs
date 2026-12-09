@@ -227,6 +227,14 @@ test('ageOf: a house, a charity or an office named after children or youth is no
     'Jugendfeuerwehr-Lauf', 'Jugendzeltlager', 'Jugend-Hallenturnier', 'Jugendabteilung']) assert.deepEqual(ageOf(t), ['nachwuchs'], t);
 });
 
+test('ageOf: years of membership are no ages', () => {
+  for (const t of ['Ehrung für 10-15 Jahre Mitgliedschaft', 'Jubilarehrung (10 bis 15 Jahre Mitgliedschaft)', 'Ehrung: 10-15 Jahre Vereinszugehörigkeit',
+    'Ehrung 10 – 15 Jahre im Verein']) assert.deepEqual(ageOf(t), [], t);
+  assert.deepEqual(ageOf('Nikolausfeier für SSF Mitglieder (6-10 Jahre)'), ['u11', 'u9', 'u7']);
+  assert.deepEqual(ageOf('Kinderturnen für 3-6 Jahre'), ['u7']);
+  assert.deepEqual(ageOf('Feriencamp 8-12 Jahre, Mitglieder frei'), ['u13', 'u11', 'u9']);
+});
+
 test('ageOf: real titles keep their classes when the club is known', () => {
   for (const [id, title, want] of REAL) assert.deepEqual(ageOf(title, club(id)), want, `${id}: ${title}`);
 });
