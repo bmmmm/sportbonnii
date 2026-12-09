@@ -325,10 +325,19 @@ test('no pull request: needs-info closes the one an earlier version opened; a br
     const calls = [];
     return { calls, call: async (args, input) => { calls.push({ args, input }); return args[0] === 'pr' && args[1] === 'list' ? JSON.stringify(prs) : ''; } };
   };
-  const open = record([{ number: 44 }]);
+  const open = record([{ number: 44, isCrossRepository: false }]);
   assert.equal(await answerWithoutPr({ ok: false, number: 7, comment: 'fehlt noch etwas' }, { repo: 'o/r', call: open.call }), 'needs-info');
   assert.deepEqual(open.calls.map((c) => c.args.slice(0, 3).join(' ')), ['issue comment 7', 'issue edit 7', 'pr list --repo', 'pr close 44']);
   assert.deepEqual(open.calls[2].args.slice(4, 6), ['--head', 'intake/issue-7']);
+  // `--head` knows the branch's name only: a fork's pull request from a branch of that name is not the bot's.
+  assert.deepEqual(open.calls[2].args.slice(-2), ['--json', 'number,isCrossRepository']);
+  const fork = record([{ number: 66, isCrossRepository: true }, { number: 44, isCrossRepository: false }, { number: 67 }]);
+  await answerWithoutPr({ ok: false, number: 7, comment: 'x' }, { repo: 'o/r', call: fork.call });
+  assert.deepEqual(fork.calls.filter((c) => c.args[1] === 'close').map((c) => c.args[2]), ['44']);
+  const script = readFileSync(new URL('../.github/scripts/club-intake.mjs', import.meta.url), 'utf8');
+  const listings = script.split('\n').filter((l) => l.includes("'pr', 'list'"));
+  assert.equal(listings.length, 2);
+  for (const l of listings) assert.match(l, /ownPulls\(.*'--json', PR_FIELDS\]/, 'every listing by branch name keeps the bot\'s own only');
   assert.equal(open.calls[0].input, 'fehlt noch etwas');
   const none = record([]);
   await answerWithoutPr({ ok: false, number: 7, comment: 'x' }, { repo: 'o/r', call: none.call });

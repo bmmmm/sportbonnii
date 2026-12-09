@@ -312,6 +312,14 @@ export function publishableFiles(files) {
   return files;
 }
 
+/**
+ * The bot's own pull requests among those `gh pr list --head <branch>` names: the filter knows the branch's name
+ * only, so a pull request from a fork whose branch is called the same is listed too — and is nobody's to edit,
+ * close or take for the issue's.
+ */
+export const PR_FIELDS = 'number,isCrossRepository';
+export const ownPulls = (list) => (Array.isArray(list) ? list : []).filter((pr) => pr?.isCrossRepository === false);
+
 /** The gh calls of an outcome that opens no pull request; `call` is gh (injected in tests). */
 export async function answerWithoutPr(result, { repo, call = gh }) {
   const n = String(result?.number);
@@ -325,7 +333,7 @@ export async function answerWithoutPr(result, { repo, call = gh }) {
   await call(['issue', 'edit', n, '--repo', repo, '--add-label', LABEL_NEEDS_INFO]);
   // An earlier version of the suggestion may have opened a pull request: it no longer stands for the issue.
   try {
-    const open = JSON.parse(await call(['pr', 'list', '--repo', repo, '--head', `intake/issue-${n}`, '--state', 'open', '--json', 'number']));
+    const open = ownPulls(JSON.parse(await call(['pr', 'list', '--repo', repo, '--head', `intake/issue-${n}`, '--state', 'open', '--json', PR_FIELDS])));
     for (const pr of open) {
       await call(['pr', 'close', String(pr.number), '--repo', repo, '--comment', `Der Vorschlag in #${n} wurde geändert und besteht die Prüfung nicht mehr.`]);
     }
@@ -361,7 +369,7 @@ export async function publish(result, { repo }) {
   else await gh(['api', `repos/${repo}/git/refs`, '--input', '-'], JSON.stringify({ ref: `refs/heads/${branch}`, sha: commit.sha }));
   const prBody = `Adds ${result.club.id} from the issue form: ${files.map((f) => f.path).join(', ')}.\n\nCloses #${n}`;
   try {
-    const open = await ghJson(['pr', 'list', '--repo', repo, '--head', branch, '--state', 'open', '--json', 'number']);
+    const open = ownPulls(await ghJson(['pr', 'list', '--repo', repo, '--head', branch, '--state', 'open', '--json', PR_FIELDS]));
     if (open.length) await gh(['pr', 'edit', String(open[0].number), '--repo', repo, '--title', message, '--body', prBody]);
     else await gh(['pr', 'create', '--repo', repo, '--head', branch, '--base', 'main', '--title', message, '--body', prBody]);
   } catch (e) {
