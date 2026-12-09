@@ -287,7 +287,12 @@ test('a previous state from a later build is kept: an event\'s unknown keys are 
     let marked = 0;
     for (const [i, e] of doc.events.entries()) if (i % 2 === 0) { e.foo = { any: ['thing', i] }; marked++; }
     assert.ok(marked > 1 && marked < doc.events.length && doc.events.some((e) => e.foo && e.source === 'rc-test/kalender'));
-    await writeFile(join(dir, 'events.json'), JSON.stringify(doc));
+    const text = JSON.stringify(doc);
+    await writeFile(join(dir, 'events.json'), text);
+    // …and wrote meta.json with it: the three files are of one run.
+    const meta = JSON.parse(await readFile(join(dir, 'meta.json'), 'utf8'));
+    meta.state = stateHash(text, await readFile(join(dir, 'status.json'), 'utf8'));
+    await writeFile(join(dir, 'meta.json'), JSON.stringify(meta));
     return doc;
   };
   for (const [build, next] of [['abc123', 'def456'], ['abc123', 'abc123'], [null, null]]) {
@@ -563,8 +568,16 @@ test('a read-back whose three files are not of one run is no state to ask condit
     const res = await run({ ...opts(out, reg, conditionalFetch({ ...edited, ...live }, log)), previousStateUrl: 'https://live.example/data/', build: 'abc123', now: new Date('2026-10-15T10:00:00Z'), log: (l) => lines.push(l) });
     assert.deepEqual(conditional(log), [], label);
     assert.deepEqual(titles(res.events), titles(newer.events), `${label}: the source's dates of today are published`);
-    assert.ok(lines.some((l) => /previous state: events\.json, status\.json and meta\.json are not of one run/.test(l)), label);
+    const why = /^previous state: \d+ events from https:\/\/live\.example\/data\/ — events\.json, status\.json and meta\.json are not of one run/m;
+    assert.ok(lines.some((l) => why.test(l)), `${label}: the log says why`);
+    assert.match(res.summary, why, `${label}: the CI summary says why`);
   }
+
+  // The same from a local state.
+  const local = await mkdtemp(join(tmpdir(), 'sb-mixed-local-'));
+  for (const [name, dir] of Object.entries({ 'events.json': before, 'status.json': after, 'meta.json': after })) await writeFile(join(local, name), await file(dir, name));
+  const fromLocal = await run({ ...opts(local, reg, conditionalFetch(edited)), build: 'abc123', now: new Date('2026-10-15T10:00:00Z') });
+  assert.match(fromLocal.summary, /^previous state: \d+ events from local — events\.json, status\.json and meta\.json are not of one run/m, 'a local state: the CI summary says why');
 
   // All three of one run: asked conditionally, as before.
   const live = {};

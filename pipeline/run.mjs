@@ -133,18 +133,21 @@ export function acceptPrevious(eventsDoc, statusDoc, metaDoc = null, clubsById =
 async function readPrevious({ outDir, previousStateUrl, fetchImpl, log, clubsById, sleep }) {
   const text = (name) => readFile(join(outDir, name), 'utf8');
   // meta.json counts only with the two files it was written with: its build is what allows conditional requests.
+  // `mixed` marks a state whose three files are not of one run, for previousLine.
+  let mixed = false;
   const ofOneRun = (evText, stText, metaText) => {
     let meta = null;
     try { meta = metaText === null ? null : JSON.parse(metaText); } catch { /* an unreadable meta.json is none */ }
+    mixed = false;
     if (!meta || meta.state === stateHash(evText, stText)) return meta;
-    if (typeof meta.state === 'string') log('previous state: events.json, status.json and meta.json are not of one run — read as another build\'s (no conditional requests)');
+    mixed = typeof meta.state === 'string';
     return null;
   };
   let failure = null;
   try {
     const [evText, stText, metaText] = [await text('events.json'), await text('status.json'), await text('meta.json').catch(() => null)];
     const ok = acceptPrevious(JSON.parse(evText), JSON.parse(stText), ofOneRun(evText, stText, metaText), clubsById);
-    if (ok) return { previous: { ...ok, from: 'local' }, failure: null };
+    if (ok) return { previous: { ...ok, from: 'local', mixed }, failure: null };
     log(`previous state in ${outDir} failed the shape check — ignored`);
     failure = { what: 'the local one failed the shape check' };
   } catch {
@@ -163,7 +166,7 @@ async function readPrevious({ outDir, previousStateUrl, fetchImpl, log, clubsByI
     try {
       const [evText, stText, metaText] = [await get('events.json'), await get('status.json'), await get('meta.json').catch(() => null)];
       const ok = acceptPrevious(JSON.parse(evText), JSON.parse(stText), ofOneRun(evText, stText, metaText), clubsById);
-      if (ok) return { previous: { ...ok, from: base }, failure: null };
+      if (ok) return { previous: { ...ok, from: base, mixed }, failure: null };
       log(`previous state at ${base} failed the shape check — ignored`);
       return { previous: null, failure: { what: 'the published one failed the shape check' } };
     } catch (e) {
@@ -181,7 +184,7 @@ async function readPrevious({ outDir, previousStateUrl, fetchImpl, log, clubsByI
  * wraps the foreign error text.
  */
 function previousLine(previous, failure, quote = (text) => text) {
-  if (previous) return `previous state: ${previous.events.length} events from ${previous.from}`;
+  if (previous) return `previous state: ${previous.events.length} events from ${previous.from}${previous.mixed ? ' — events.json, status.json and meta.json are not of one run: read as another build\'s (no conditional requests, kept events classified again)' : ''}`;
   if (!failure) return 'previous state: none (first run)';
   return `previous state: ${failure.what}${failure.error ? ` (${quote(failure.error)})` : ''} — treated as a first run`;
 }

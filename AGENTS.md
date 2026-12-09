@@ -184,8 +184,8 @@ store index — run installs unsandboxed.
   feeds (`site/data/ics/`, named and filled by `site/state.js`),
   previous state (local or `$PREVIOUS_STATE_URL` — read up to three times,
   a 404 is the first deploy —, with meta.json's `build`; the line under the
-  summary's heading names the state the run started from, or the read-back
-  that failed),
+  summary's heading names the state the run started from — and when its
+  three files are not of one run —, or the read-back that failed),
   conditional requests, outputs. A run in which every source failed with no
   previous state to keep throws before anything is written: no empty site is
   ever deployed. The first request of a source carries the
