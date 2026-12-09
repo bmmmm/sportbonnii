@@ -293,7 +293,7 @@ export function validateRegistry({ clubs: clubsDoc, sports: sportsDoc }, { texts
         for (const a of o.aliases ?? []) {
           const key = nameKey(a);
           // An alias names the club in a platform's titles: two characters ("SV") would name every other club too.
-          if (key.length < MIN_ALIAS) err(`${at}: alias "${a}" is too short to name a club (at least ${MIN_ALIAS} letters or digits)`);
+          if (key.replace(/[^\p{L}\p{N}]/gu, '').length < MIN_ALIAS) err(`${at}: alias "${a}" is too short to name a club (at least ${MIN_ALIAS} letters or digits)`);
           if (mixedScript(a)) err(`${at}: alias "${a}" mixes Latin with Cyrillic or Greek letters`);
           if (key && first.has(key)) err(`${at}: aliases lists "${a}" twice${first.get(key) === a ? '' : ` (as "${first.get(key)}")`}`);
           else first.set(key, a);
