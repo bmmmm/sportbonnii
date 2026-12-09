@@ -113,11 +113,13 @@ test('a title can call the date off with a split verb, a noun or „Kein Trainin
   for (const t of ['Kein Trainingslager ohne Anmeldung', 'Keine Trainingspause in den Ferien', 'Trainingsbetrieb ab 7. Januar']) assert.equal(status(t), 'confirmed', t);
   // The day it falls on has dots of its own; a sentence that ends between the halves still parts them.
   for (const t of ['Training fällt am 24.12. aus', 'Training fällt am 24.12.2026 aus', 'Training fällt vom 22.12. bis 6.1. aus', 'Training fällt am 24. Dezember aus',
-    'Das Training fällt am 3. Advent aus', 'Training fällt am Mo., 5.1. aus', 'Training fällt wg. Hallensperrung aus']) {
+    'Das Training fällt am 3. Advent aus', 'Training fällt am Mo., 5.1. aus', 'Training fällt wg. Hallensperrung aus', 'Training fällt am 24.12 aus', 'Training fällt vom 24.-26.12. aus',
+    'Training fällt am 24./25.12. aus', 'Training fällt am 24. Dez. aus', 'Training fällt am 3. Jan. 2027 aus']) {
     assert.equal(status(t), 'cancelled', t);
   }
   for (const t of ['Training fällt am 24.12. nicht aus', 'Die Entscheidung fällt. Am 24.12. gehen wir aus', 'Entscheidung fällt am Abend. Wir gehen aus',
-    'Der Startschuss fällt um 10 Uhr. Anmeldung aus dem Vorjahr gilt']) {
+    'Der Startschuss fällt um 10 Uhr. Anmeldung aus dem Vorjahr gilt', 'Der Vorhang fällt. Party aus Anlass des Jubiläums',
+    'Die Entscheidung fällt im Dez. nicht aus dem Bauch']) {
     assert.equal(status(t), 'confirmed', t);
   }
 });

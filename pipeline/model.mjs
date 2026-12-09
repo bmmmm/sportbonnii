@@ -379,8 +379,10 @@ export function clubByAlias(ctx, ...texts) {
 // A title that calls the date off ("Training fällt aus", "Cancelled!", "POSTPONED to 2027: …") marks it
 // cancelled; the page strikes it. "Postponed from …" is the new date, which takes place.
 // The split verb takes up to five words between its halves ("fällt wegen Hallensperrung aus"), none of them "nicht"
-// and none ending a sentence — a date, a day's number or a weekday keeps its dot ("fällt am 24.12. aus", "am Mo., 3. Mai").
-const DOTTED = '(?:\\d{1,2}\\.(?:\\d{1,2}\\.(?:\\d{4}|\\d{2})?)?|(?:mo|di|mi|do|fr|sa|so|wg)\\.),?';
+// and none ending a sentence — a date (also a span of days, "24.-26.12.", or one without its last dot), a day's
+// number, a weekday or a month cut short keeps its dot ("fällt am 24.12. aus", "am Mo., 3. Mai", "am 24. Dez.").
+const DOTTED = '(?:\\d{1,2}\\.(?:[-–/]\\d{1,2}\\.)?(?:\\d{1,2}(?:\\.(?:\\d{4}|\\d{2})?)?)?'
+  + '|(?:mo|di|mi|do|fr|sa|so|wg|jan|feb|mar|apr|jun|jul|aug|sept?|okt|nov|dez)\\.),?';
 const CALLED_OFF = new RegExp(`(?<![\\p{L}\\p{N}])(?:fallt\\s+(?:(?!nicht(?![\\p{L}\\p{N}]))(?:[^\\s.!?]+|${DOTTED})\\s+){0,5}aus|entfallt|abgesagt|ausgefallen`
   + '|kein (?:spiel-\\s?und\\s+)?training(?:sbetrieb|s-\\s?und\\s+\\p{L}*betrieb)?|cancell?ed|postponed(?!\\W*from))(?![\\p{L}\\p{N}])|ausfall(?![\\p{L}\\p{N}])', 'u');
 // … unless that very phrase says the opposite or looks back ("entfällt nicht", "ursprünglich abgesagt").
