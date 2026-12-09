@@ -124,6 +124,17 @@ test('location: geocoder tails go, with a hyphen or without', () => {
   assert.equal(asClub({ location: 'Sportpark Nord, 53117, Bonn, Nordrhein-Westfalen, Deutschland' }).location, 'Sportpark Nord, 53117 Bonn');
 });
 
+test('location: only as many parts are read as the five kept ones can need', () => {
+  // Every part was compared with every part before it: 10 000 of them took half a minute.
+  const started = performance.now();
+  const parts = Array.from({ length: 10_000 }, (_, i) => `Platz ${i}`);
+  assert.equal(asClub({ location: parts.join(', ') }).location, parts.slice(0, 5).join(', '));
+  assert.equal(asClub({ location: `Halle, ${'Halle, Deutschland, '.repeat(5_000)}53117, Bonn` }).location, 'Halle, 53117 Bonn', 'a part that is dropped is not counted');
+  assert.equal(asClub({ location: 'A, 11111, 22222, 33333, 44444, B, C, D, 53117, Bonn, E' }).location, 'A, 44444 B, C, D, 53117 Bonn', 'postcodes that drop out leave room');
+  const ms = performance.now() - started;
+  assert.ok(ms < 1000, `${Math.round(ms)} ms`);
+});
+
 test('location: a place in capitals throughout is set in title case; codes, mixed text, home and the venue stay', () => {
   const loc = (location) => asClub({ location }).location;
   assert.equal(loc('SPORTANLAGE AM HALFENHOF, FORSBACH'), 'Sportanlage am Halfenhof, Forsbach');

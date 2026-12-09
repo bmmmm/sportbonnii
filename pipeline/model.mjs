@@ -252,6 +252,9 @@ export function homeGame(title, location, club, kind) {
 }
 
 const LOCATION_NOISE = /^(deutschland|germany|nordrhein[- ]westfalen|nrw|stadtbezirk .+|regierungsbezirk .+)$/i;
+// Parts taken up at most. Five are kept; the rest is room for a postcode that joins its city or drops out. Each
+// part is compared with every one taken before it, so without an end a place of thousands of parts takes minutes.
+const LOCATION_PARTS = 20;
 
 // A place written in capitals throughout ("SPORTHALLE BEUEL-OST GESAMTSCHULE, BONN") is set in title case. Only
 // then (ß has no capital in such a feed): in mixed text a capital word is a name ("EWE ARENA"). A short word is a
@@ -287,6 +290,7 @@ export function tidyLocation(text) {
   const parts = whole.split(/\s*,\s*/).map((p) => cased(p.trim())).filter(Boolean);
   const out = [];
   for (const p of parts) {
+    if (out.length === LOCATION_PARTS) break;
     if (LOCATION_NOISE.test(p)) continue;
     // A part that another one already says, as whole words: "Bonn" after "53113 Bonn", not after "Bonner Talweg 5".
     if (out.some((q) => fold(q) === fold(p) || hasWhole(fold(q), fold(p)))) continue;
