@@ -95,7 +95,8 @@ test('clicktt: both table layouts read alike; a row without a time is a date wit
     ['2027-03-28|SSF Bonn III vs TV Beispiel', '7425', 1, null],
   ]);
   assert.equal(new Date(events[0].startMs).toISOString(), '2027-03-06T17:30:00.000Z', 'winter time');
-  assert.deepEqual([events[2].allDay, events[2].startDate], [true, '2027-03-28']);
+  assert.deepEqual([events[2].allDay, events[2].startDate, events[2].timeUnknown], [true, '2027-03-28', true], 'the hour is open — no match lasts all day');
+  assert.ok(events.slice(0, 2).every((e) => !('timeUnknown' in e)));
   assert.equal(warnings.length, 1);
   assert.match(warnings[0], /SSF Bonn IV vs TV Beispiel II.*unreadable date 31\.02\.2027/);
 });

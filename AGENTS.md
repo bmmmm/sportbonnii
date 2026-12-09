@@ -71,7 +71,8 @@ store index — run installs unsandboxed.
   (click-TT / nuLiga, `…/clubMeetings?club=<id>`): the search form as a GET
   with the window as von/bis, every team in one table whose columns are
   found by their headings (a cup match adds one); the title is
-  „Heim vs Gast (Liga)", the uid start + title, a match lasts `MATCH_MS`. A
+  „Heim vs Gast (Liga)", the uid start + title, a match lasts `MATCH_MS` (one without a time yet
+  is a date with `timeUnknown`). A
   home match takes its place from the club's page (a second request, only
   when there is one); an away match has none. An answer that is not the
   portal's page is an error naming what came instead: the page's title (one

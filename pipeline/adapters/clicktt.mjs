@@ -134,7 +134,8 @@ export function parseMeetings(html, pageUrl = null) {
       home: link ? link[1] : null, venue: number ? +number[1] : null };
     const t = /^(\d{2}):(\d{2})/.exec(cell('Zeit'));
     if (!t || +t[1] > 23 || +t[2] > 59) {
-      events.push({ ...common, uid: `${iso}|${title}`, allDay: true, startDate: iso, endDate: null });
+      // A match without its time yet is no match all day long: the page says the hour is open.
+      events.push({ ...common, uid: `${iso}|${title}`, allDay: true, startDate: iso, endDate: null, timeUnknown: true });
       continue;
     }
     const startMs = zonedToUtc({ ...day, hour: +t[1], minute: +t[2] });
