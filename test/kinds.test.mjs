@@ -135,7 +135,7 @@ const TITLES = [
   ['Trainertreff', 'veranstaltung'],
   ['Kameradentreff', 'veranstaltung'],
   ['Treff der Abteilungen', 'veranstaltung'],
-  ['Fantreff zum Pokalspiel', 'spiel'],
+  ['Fantreff zum Pokalspiel', 'veranstaltung'], // the veto: a social Treff beside a match is no match
 ];
 
 test('eventKind: real titles', () => {

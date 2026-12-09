@@ -149,9 +149,10 @@ export function eventKind(title, tags = [], source = null) {
   if (t.includes('training') || t.includes('practice') || ['gym', 'activate', 'sportshall'].some((w) => hasWhole(t, w))
     || [...t.matchAll(TREFF)].some((m) => SPORT_BEFORE_TREFF.test(m[1]))
     || hasWordStart(t, 'tryout') || hasWordStart(t, 'try-out')) return 'training';
-  // A celebration, a trophy handover, a briefing, a party, a board or a card game is no match, whatever else the title says
-  // ("Wir feiern … – Jubiläumsspiel" is still one: a word ending in -spiel outweighs the verb, a bare "Spiel" not).
-  if (hasWordEnd(t, 'feier') || (hasWhole(t, 'feiern') && !/\p{L}spiel(?![\p{L}\p{N}])/u.test(t))
+  // A celebration, a trophy handover, a briefing, a party, a board or a card game, a Treff without a sport (a training
+  // returned above) is no match, whatever else the title says ("Fantreff vor dem Heimspiel"; "Wir feiern … –
+  // Jubiläumsspiel" is still one: a word ending in -spiel outweighs the verb, a bare "Spiel" not).
+  if (hasWordEnd(t, 'feier') || /treff(?![\p{L}\p{N}])/u.test(t) || (hasWhole(t, 'feiern') && !/\p{L}spiel(?![\p{L}\p{N}])/u.test(t))
     || ['feierstunde', 'ubergabe', 'besprechung', 'brettspiel', 'kartenspiel', 'gesellschaftsspiel', 'game night', 'doppelkopf'].some((w) => t.includes(w))
     || hasWordEnd(t, 'party') || SKAT.test(t) || GAMES_EVENING.test(t)) return 'veranstaltung';
   if (COMPOUND_SPIEL.test(t) || BARE_SPIEL.test(t)

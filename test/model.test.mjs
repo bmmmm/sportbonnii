@@ -378,6 +378,9 @@ test('kind: a bare „Spiel" in a pair of words, a briefing, a party and a socia
     assert.equal(kind(t), 'veranstaltung', t);
   }
   for (const t of ['Spiel', 'Spiel gegen TV Rheindorf', 'Heimspiel Herren', 'Olympische Spiele', 'BLOCKER friendlies Darmstadt']) assert.equal(kind(t), 'spiel', t);
+  // A Treff without a sport before it is social whatever match it comes with; one with a sport stays a training.
+  for (const t of ['Fantreff vor dem Heimspiel', 'Fantreff zum Derby', 'Treff vor dem Spiel']) assert.equal(kind(t), 'veranstaltung', `${t} (was a game)`);
+  for (const t of ['Lauftreff', 'Lauf-Treff', 'MTB-Treff']) assert.equal(kind(t), 'training', t);
 });
 
 test('home: the title marker, then a pairing, the club venue, Bonn, another postcode, a title place', () => {
