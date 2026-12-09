@@ -101,6 +101,15 @@ test('a title can call the date off with a split verb, a noun or „Kein Trainin
   }
   // „Kein Training" as the clubs also write it; no other word that starts with it.
   for (const t of ['Kein Trainingsbetrieb (Herbstferien)', 'Kein Trainingsbetrieb']) assert.equal(status(t), 'cancelled', t);
+  // The noun „Absage" where it stands for the date — at the title's start or end —, not where it asks for an answer.
+  for (const t of ['ABSAGE Heimspiel gegen TV Beuel', 'Absage: Training', 'Heimspiel – Absage', 'Training (Absage)', 'Absage', 'Absage!!! Lauftreff']) {
+    assert.equal(status(t), 'cancelled', t);
+  }
+  for (const t of ['Absagen bitte bis Freitag', 'Absage bis Freitag an den Trainer', 'Absage bitte per WhatsApp', 'Training: Zu- oder Absage bis Mittwoch',
+    'Zusage/Absage Weihnachtsfeier', 'Weihnachtsfeier: Zu-/Absage', 'Um Absage wird gebeten', 'Training - Absage bis 12 Uhr möglich', 'Weihnachtsfeier (Absage bis 1.12.)',
+    'Heimspiel - keine Absage', 'Absagefrist Trainingslager']) {
+    assert.equal(status(t), 'confirmed', t);
+  }
   for (const t of ['Kein Trainingslager ohne Anmeldung', 'Keine Trainingspause in den Ferien', 'Trainingsbetrieb ab 7. Januar']) assert.equal(status(t), 'confirmed', t);
   // The day it falls on has dots of its own; a sentence that ends between the halves still parts them.
   for (const t of ['Training fällt am 24.12. aus', 'Training fällt am 24.12.2026 aus', 'Training fällt vom 22.12. bis 6.1. aus', 'Training fällt am 24. Dezember aus',

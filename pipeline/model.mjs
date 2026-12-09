@@ -380,7 +380,14 @@ const CALLED_OFF = new RegExp(`(?<![\\p{L}\\p{N}])(?:fallt\\s+(?:(?!nicht(?![\\p
   + '|kein training(?:sbetrieb)?|cancell?ed|postponed(?!\\W*from))(?![\\p{L}\\p{N}])|ausfall(?![\\p{L}\\p{N}])', 'u');
 // … unless that very phrase says the opposite or looks back ("entfällt nicht", "ursprünglich abgesagt").
 const NOT_CALLED_OFF = /\b(?:entfallt nicht|nicht abgesagt|ursprunglich abgesagt|(?:not|nicht) (?:cancell?ed|postponed))\b/g;
-const calledOff = (t) => CALLED_OFF.test(t.replace(NOT_CALLED_OFF, ' '));
+// The noun stands for the date only at the title's start or end ("ABSAGE Heimspiel", "Absage: Training", "Training
+// (Absage)"); elsewhere, and before a word that asks for one, it is the answer a club wants ("Zu- oder Absage bis
+// Mittwoch", "Absage bitte per Mail").
+const ABSAGE = /^[^\p{L}\p{N}]*absage(?:\s*(?:[:!–-]|$)|\s+(?!(?:bis|bitte|an|per|bei|oder|und|nur|unter|via|bzw)(?![\p{L}\p{N}])))|(?:[-–:]\s*|\()absage!*\)?\s*$/u;
+const calledOff = (t) => {
+  const text = t.replace(NOT_CALLED_OFF, ' ');
+  return CALLED_OFF.test(text) || ABSAGE.test(text);
+};
 
 /** Whether a title calls its date off. */
 export function titleCancels(title) {
