@@ -190,6 +190,15 @@ test('jsonld: zone-less times are Berlin wall clock; dates, @graph, malformed bl
   assert.match(r.warnings.join('\n'), /"Ohne Datum": missing\/invalid startDate/);
 });
 
+test('jsonld: a postponed date does not take place on the day it names; a rescheduled one names its new day', () => {
+  const of = (status) => jsonld.extractJsonLdEvents(`<script type="application/ld+json">{"@type":"SportsEvent","name":"Stadtlauf","startDate":"2026-11-21T10:00","eventStatus":"${status}"}</script>`,
+    'https://club.example/termine/').events[0].status;
+  assert.equal(of('https://schema.org/EventPostponed'), 'cancelled');
+  assert.equal(of('EventCancelled'), 'cancelled');
+  assert.equal(of('https://schema.org/EventRescheduled'), 'confirmed');
+  assert.equal(of('https://schema.org/EventScheduled'), 'confirmed');
+});
+
 test('jsonld: hostile nesting is bounded', () => {
   const deep = '['.repeat(5000) + ']'.repeat(5000);
   const r = jsonld.extractJsonLdEvents(`<script type="application/ld+json">${deep}</script>`, 'https://x.example/');
