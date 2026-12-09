@@ -242,6 +242,11 @@ test('dedup: two league schedules of one club are two teams, whatever their titl
   assert.equal(dedupe([herren, frauen], new Map(), kinds).dropped, 0);
   assert.equal(dedupe([herren, frauen], new Map()).dropped, 1, 'without the sources\' kinds the titles decide');
   assert.equal(dedupe([calendar, herren], new Map([['bonner-sc/termine', 0]]), kinds).dropped, 1, 'the club calendar and a schedule still merge');
+  // One calendar entry stands for one of the two games, wherever the calendar ranks.
+  for (const first of [['bonner-sc/termine', 'bonner-sc/spiele-herren', 'bonner-sc/spiele-frauen'], ['bonner-sc/spiele-herren', 'bonner-sc/spiele-frauen', 'bonner-sc/termine']]) {
+    const out = dedupe([calendar, herren, frauen], new Map(first.map((k, i) => [k, i])), kinds);
+    assert.equal(out.events.length, 2, `two games stay, ${first[0]} first`);
+  }
 });
 
 test('title tokens: folded, stop words and short tokens out', () => {

@@ -128,11 +128,16 @@ function differentTeams(a, b) {
   return (x.men && !x.women && y.women && !y.men) || (x.women && !x.men && y.men && !y.women);
 }
 
-function compatibleEvents(a, b, kinds) {
+/** Two dates of two teams, whatever else they share. */
+function twoTeams(a, b, kinds) {
   // Two league schedules of one club are two teams: the men's and the women's feed write the same pairing.
   const [ownerA] = a.source.split('/');
-  if (ownerA === b.source.split('/')[0] && kinds?.get(a.source) === 'spiel' && kinds.get(b.source) === 'spiel') return false;
-  if (differentTeams(a, b)) return false;
+  if (ownerA === b.source.split('/')[0] && kinds?.get(a.source) === 'spiel' && kinds.get(b.source) === 'spiel') return true;
+  return differentTeams(a, b);
+}
+
+function compatibleEvents(a, b, kinds) {
+  if (twoTeams(a, b, kinds)) return false;
   // A club-wide date is sonstiges in the club's own calendar but carries the
   // club's sports on a platform (model.mjs): within one club, sonstiges fits any sport.
   const general = a.sports.includes('sonstiges') || b.sports.includes('sonstiges');
@@ -177,11 +182,14 @@ export function dedupe(events, order, kinds = null) {
     group.sort((a, b) => rankOf(a.source, a.club, order) - rankOf(b.source, b.club, order) || (a.id < b.id ? -1 : 1));
     for (let i = 0; i < group.length; i++) {
       if (drop.has(group[i].id)) continue;
+      // One date stands for one team's: of two copies that are two teams (the men's and the women's game, which a
+      // calendar entry without a side fits both) it takes the place of the first only.
+      const taken = [];
       for (let j = i + 1; j < group.length; j++) {
         const lo = group[j];
         if (drop.has(lo.id) || lo.source === group[i].source) continue;
-        if (!compatibleEvents(group[i], lo, kinds)) continue;
-        if (tokenOverlap(group[i].title, lo.title) >= 0.5) drop.add(lo.id);
+        if (!compatibleEvents(group[i], lo, kinds) || taken.some((t) => twoTeams(t, lo, kinds))) continue;
+        if (tokenOverlap(group[i].title, lo.title) >= 0.5) { drop.add(lo.id); taken.push(lo); }
       }
     }
   }

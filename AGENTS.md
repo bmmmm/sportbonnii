@@ -158,7 +158,8 @@ store index — run installs unsandboxed.
   (`nachwuchs` fits any class: „Jugendtraining" and „Jugendtraining U14" are
   one date), and a handball code's first letter is the side, its digit the
   team (mC1 / wC1, mC1 / mC2) —, and two league schedules (sources of `kind` spiel) never merge
-  into each other.
+  into each other. Nor through a third date: a calendar entry that fits two
+  teams' dates takes the place of one.
   Three or more dates that come back under new ids with their start and
   title unchanged are a warning (`reissued`): the mark of a feed whose UIDs
   do not last.
