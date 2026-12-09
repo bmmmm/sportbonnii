@@ -100,7 +100,7 @@ test('a title can call the date off with a split verb, a noun or „Kein Trainin
     assert.equal(status(t), 'confirmed', t);
   }
   // „Kein Training" as the clubs also write it; no other word that starts with it.
-  for (const t of ['Kein Trainingsbetrieb (Herbstferien)', 'Kein Trainingsbetrieb']) assert.equal(status(t), 'cancelled', t);
+  for (const t of ['Kein Trainingsbetrieb (Herbstferien)', 'Kein Trainingsbetrieb', 'Kein Trainings- und Spielbetrieb', 'Kein Spiel- und Trainingsbetrieb in den Ferien']) assert.equal(status(t), 'cancelled', t);
   // The noun „Absage" where it stands for the date — at the title's start or end —, not where it asks for an answer.
   for (const t of ['ABSAGE Heimspiel gegen TV Beuel', 'Absage: Training', 'Heimspiel – Absage', 'Training (Absage)', 'Absage', 'Absage!!! Lauftreff']) {
     assert.equal(status(t), 'cancelled', t);
