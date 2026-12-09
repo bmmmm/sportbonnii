@@ -104,6 +104,9 @@ test('a 429 names the limit it ran into, without the quota left, the wait or the
   }) }));
   await assert.rejects(net.get('https://tt.example/feed.ics', { robots: false }), (e) => e.message === 'HTTP 429 Too Many Requests (limit "360-in-30min"; q=360; w=1800)');
   await assert.rejects(net.get('https://plain.example/feed.ics', { robots: false }), (e) => e.message === 'HTTP 429 Too Many Requests');
+  // The server's own reason phrase may count the seconds down: the text must be the same on every run.
+  const counting = createNet(quiet({ fetchImpl: fakeFetch({ 'https://tt.example/feed.ics': new Response('', { status: 429, statusText: 'Too Many Requests - retry in 37s', headers }) }) }));
+  await assert.rejects(counting.get('https://tt.example/feed.ics', { robots: false }), (e) => e.message === 'HTTP 429 Too Many Requests (limit "360-in-30min"; q=360; w=1800)');
   assert.equal(limitNote(new Headers({ 'ratelimit-policy': `x\u00e4\u0007${'y'.repeat(500)}` })).length, ' (limit )'.length + 80);
 });
 

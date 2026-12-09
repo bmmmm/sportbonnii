@@ -382,7 +382,9 @@ export function createNet(opts = {}) {
       }
       if (!res.ok) {
         void res.body?.cancel().catch(() => {});
-        throw new NetError(`HTTP ${res.status}${res.statusText ? ` ${res.statusText}` : ''}${res.status === 429 ? limitNote(res.headers) : ''}`);
+        // A 429 is named by the standard's phrase, not the server's, which may count the wait down ("retry in 37s").
+        if (res.status === 429) throw new NetError(`HTTP 429 Too Many Requests${limitNote(res.headers)}`);
+        throw new NetError(`HTTP ${res.status}${res.statusText ? ` ${res.statusText}` : ''}`);
       }
       try {
         return { status: res.status, body: await readCapped(res, maxBytes, truncate), contentType: res.headers.get('content-type'), ...validators };
