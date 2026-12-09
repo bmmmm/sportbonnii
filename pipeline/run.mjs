@@ -361,9 +361,10 @@ export async function run(opts = {}) {
  * item costs that item, never the source or the run.
  */
 export function normalizeAll(result, opts) {
-  const seen = new Set();
+  const seen = new Map();
   const events = [];
   const warnings = [...(result.warnings ?? [])];
+  let lost = 0;
   for (const raw of result.events) {
     let e;
     try {
@@ -372,10 +373,17 @@ export function normalizeAll(result, opts) {
       warnings.push(`skipped an event (${String(raw?.uid ?? '?').slice(0, 60)}): ${err.message}`);
       continue;
     }
-    if (!e || seen.has(e.id)) continue;
-    seen.add(e.id);
+    if (!e) continue;
+    const first = seen.get(e.id);
+    if (first) {
+      // The same date twice is a repetition; another date under the same id is one the page will not show.
+      if (first.start !== e.start || first.title !== e.title) lost++;
+      continue;
+    }
+    seen.set(e.id, e);
     events.push(e);
   }
+  if (lost) warnings.push(`${lost} date${lost === 1 ? '' : 's'} left out: each has the UID of another date with another start or title — a feed without lasting UIDs needs \`uid\` in the registry`);
   return { events, warnings };
 }
 

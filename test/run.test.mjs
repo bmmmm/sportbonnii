@@ -348,6 +348,19 @@ test('normalizeAll: an item that throws is skipped with a warning, duplicates co
   assert.deepEqual(r.events.map((e) => e.title), ['Training']);
   assert.equal(r.warnings[0], 'w0');
   assert.match(r.warnings[1], /skipped an event \(b\)/);
+  assert.equal(r.warnings.length, 2, 'the same date twice is no news');
+});
+
+test('normalizeAll: two dates under one UID — the second is lost, and the warning says so', async () => {
+  const registry = await loadRegistry();
+  const owner = registry.clubs.find((c) => c.id === 'bsv-roleber');
+  const opts = { owner, kind: 'club', source: owner.sources[0], ctx: buildContext(registry), window: { from: '2026-09-01', to: '2027-11-01' } };
+  const at = (day, title, uid = 'x') => ({ uid, recurrenceId: '', title, allDay: false, startMs: Date.parse(`2026-10-${day}T17:00:00Z`), endMs: null, tags: [] });
+  // A feed without UIDs, or one that gives the same to every event.
+  const r = normalizeAll({ events: [at(20, 'Turnier A'), at(27, 'Turnier B'), at(28, 'Turnier C'), at(20, 'Turnier A')] }, opts);
+  assert.deepEqual(r.events.map((e) => e.title), ['Turnier A']);
+  assert.deepEqual(r.warnings, ['2 dates left out: each has the UID of another date with another start or title — a feed without lasting UIDs needs `uid` in the registry']);
+  assert.deepEqual(normalizeAll({ events: [at(20, 'Turnier A', 'a'), at(27, 'Turnier B', 'b')] }, opts).warnings, []);
 });
 
 test('a new build applies placeholder exclusions and unknown times even when a source fails', async () => {
