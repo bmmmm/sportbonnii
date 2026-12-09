@@ -352,13 +352,15 @@ const NEVER_IN_COMPOUND = new Set(['marathon']);
 
 // Short stems that end a compound of their own sport ("Kinderschwimmen", "Sportklettern", "Kinderturnen").
 const ALSO_IN_COMPOUND = new Set(['schwimm', 'kletter', 'turnen', 'boulder']);
-// A run by any name ("Silvesterlauf", "Firmenlauf") — but for the words that only end in -lauf.
-const LAUF_END = /(?<!(?:ab|ver|auf|zu|ein|um|an|durch|probe|test|kreis|zeit|lebens|wasser|aus|vor|uber|eis|rund))lauf(?![\p{L}\p{N}])/;
+// A run by any name ("Silvesterlauf", "des Firmenlaufs") — but for the words that only end in -lauf; "Schaulaufen" is none.
+const LAUF_END = /(?<!(?:ab|ver|auf|zu|ein|um|an|durch|probe|test|kreis|zeit|lebens|wasser|aus|vor|uber))lauf(?:e?s)?(?![\p{L}\p{N}])/u;
 // Before the keywords are read: another sport written apart, and words that only look like one.
 const SPORT_PHRASES = [
   [/tisch[- ]tennis|table tennis/g, 'tischtennis'],
   [/walking football/g, 'gehfussball'],
   [/boxenstopp|lauf(?:bahn|zeit|werk|zettel)/g, ' '],
+  // Skating, and table tennis' game round the table — as words of their own: a "Stadtrundlauf" and a "Preislauf" are runs.
+  [/(?<!\p{L})(?:eis(?:kunst|schnell)?|rund)lauf/gu, ' '],
 ];
 
 function sportsByKeywords(folded, keywords) {

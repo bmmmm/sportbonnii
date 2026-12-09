@@ -321,8 +321,9 @@ test('sports: a keyword of 8 letters or more also counts inside a compound, a sh
   assert.deepEqual(of('Ablauf der Saison'), ['sonstiges']);
   assert.deepEqual(of('Laufbahnberatung'), ['sonstiges']);
   // Skating and table tennis' round-the-table game end in -lauf too; a Laufzettel is a form.
-  for (const t of ['Öffentlicher Eislauf', 'Eislauf-Disco', 'Rundlauf-Turnier', 'Laufzettel abgeben']) assert.deepEqual(of(t), ['sonstiges'], t);
-  for (const t of ['Staffellauf', 'Spendenlauf', 'Fackellauf', 'Crosslauf']) assert.deepEqual(of(t), ['leichtathletik'], t);
+  for (const t of ['Öffentlicher Eislauf', 'Eislauf-Disco', 'Rundlauf-Turnier', 'Laufzettel abgeben', 'Eiskunstlauf Schaulaufen', 'Eisschnelllauf', 'Schlittschuhlaufen', 'Warmlaufen vor dem Spiel']) assert.deepEqual(of(t), ['sonstiges'], t);
+  assert.deepEqual(sports('Tischtennis-Rundlauf'), ['tischtennis']);
+  for (const t of ['Staffellauf', 'Spendenlauf', 'Fackellauf', 'Crosslauf', 'Bonner Stadtrundlauf', 'Preislauf', 'Siegerehrung des Silvesterlaufs', '5-km-Lauf']) assert.deepEqual(of(t), ['leichtathletik'], t);
   assert.deepEqual(of('Boxenstopp Fahrradwerkstatt'), ['radsport']);
   assert.deepEqual(sports('Tisch-Tennis Turnier'), ['tischtennis'], 'written apart, still not tennis');
   assert.deepEqual(sports('Table Tennis Open'), ['tischtennis']);
