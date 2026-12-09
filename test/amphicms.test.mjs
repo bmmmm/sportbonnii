@@ -91,3 +91,15 @@ test('amphicms: the uid survives the volatile per-request id; broken items are s
   const [day] = parseAmphiCalendar(JSON.stringify({ events: [{ title: '24-Stunden-Lauf', start: '2026-10-10T12:00:00', end: '2026-10-11T12:00:00' }] })).events;
   assert.equal(day.allDay, false, 'the same clock on both days is one continuous stretch');
 });
+
+test('amphicms: a description is cut before its headline is looked for — unclosed wrappers by the thousand are read once', () => {
+  const answer = (description) => JSON.stringify({ events: [{ title: 'Turnier', start: '2027-03-06T10:00:00', end: '2027-03-06T12:00:00', listData: { description } }] });
+  const said = (description) => parseAmphiCalendar(answer(description)).events[0].description;
+  assert.equal(said('<div class="headline-wrapper"><h3>Turnier</h3></div><p>Hardtberghalle, Gaußstr. 1 53125 Bonn</p>'), 'Hardtberghalle, Gaußstr. 1 53125 Bonn');
+  // The headline's end was looked for from every wrapper: 60 000 unclosed ones took seconds, in each item.
+  const started = performance.now();
+  assert.ok(said('<div class="headline-wrapper">'.repeat(60_000)).length < 40, 'no headline, no text');
+  assert.doesNotMatch(said(`${'<div class="headline-wrapper">'.repeat(60_000)}</div><p>Halle 3</p>`), /Halle/, 'what lies past the cut is not read');
+  const ms = performance.now() - started;
+  assert.ok(ms < 1000, `${Math.round(ms)} ms`);
+});

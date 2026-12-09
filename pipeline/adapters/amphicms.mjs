@@ -17,7 +17,7 @@
 //
 // The API has no per-event link; `params.page`, the calendar page on the same
 // site, is every event's link.
-import { htmlToText, safeHttpUrl, singleLineText, createWarningSink } from '../text.mjs';
+import { htmlToText, safeHttpUrl, singleLineText, createWarningSink, MAX_MARKUP } from '../text.mjs';
 import { zonedToUtc, addDays, BERLIN } from '../tz.mjs';
 
 const DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
@@ -42,9 +42,9 @@ function wallMs(s) {
   return zonedToUtc({ year: +m[1], month: +m[2], day: +m[3], hour: +m[4], minute: +m[5], second: +(m[6] ?? 0) });
 }
 
-/** The description without its repeated headline. */
+/** The description without its repeated headline. Cut first: the pattern looks for the headline's end from every wrapper. */
 function descriptionOf(item) {
-  const html = typeof item.listData?.description === 'string' ? item.listData.description : '';
+  const html = typeof item.listData?.description === 'string' ? item.listData.description.slice(0, MAX_MARKUP) : '';
   return htmlToText(html.replace(/<div class="headline-wrapper">[\s\S]*?<\/div>/i, '')) || null;
 }
 
