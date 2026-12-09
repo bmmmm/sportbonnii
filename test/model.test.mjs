@@ -448,6 +448,9 @@ test('home: the title marker, then a pairing, the club venue, Bonn, another post
   assert.equal(spiel('SV Beuel 06-Bonner SC II, 106B501 (SpNr. 4)', null, bsc), false, 'the match code after it');
   assert.equal(spiel('Bonner SC Frauen beim Hallen-Cup in Köln', null, bsc), false, 'the place: no pairing');
   assert.equal(spiel('Jugend-BSC Hallenturnier', 'Sportpark Nord, 53117 Bonn', bsc), true, 'was away: anything could follow the name');
+  // Behind the hyphen the club's name may take more words: the side before it decides, and a name of a club is one.
+  assert.equal(spiel('SC Fortuna Köln-Bonner SC Damen Kreisliga A', null, bsc), false, 'was null: only a team might follow the name');
+  assert.equal(spiel('Fortuna Köln-Bonner SC Hallenmasters', null, bsc), false, 'was null');
   // … and not one that joins the club's name to a word of its own: a compound names no opponent, the place decides.
   const bthv = { name: 'Bonner THV', aliases: ['BTHV'] };
   assert.equal(spiel('BTHV-Turnier in Köln', null, bthv), false, 'was a home game: „Turnier in Köln" the guest');

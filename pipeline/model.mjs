@@ -170,13 +170,11 @@ export function eventKind(title, tags = [], source = null) {
 // Read on the title as written (the age classes need its capitals), so "VS" is matched as such.
 const PAIR_SEP = /\s(?:[-–—:]|vs\.?)\s/gi;
 const BARE_HYPHEN = /(?<=[\p{L}\p{M}\p{N}.])-(?=\p{L})/gu;
-// What may stand after a club's name at a bare hyphen: its team, a number or a word ("Telekom Baskets Bonn 4-…",
-// "Bonner SC II-…", "Bonner SC Damen-…", "… 2. Herren") — up to the hyphen before it, and behind the hyphen up to
-// the title's end or a mark ("…-Bonner SV Roleber, 106B501").
+// What may stand between a club's name and a bare hyphen after it: its team, a number or a word ("Telekom Baskets
+// Bonn 4-…", "Bonner SC II-…", "Bonner SC Damen-…", "Bonner SC 2. Herren-…").
 const TEAM_WORD = '(?:\\s+(?:damen|herren|frauen|manner|madchen|jungen|jugend|junior(?:en|innen)|senior(?:en|innen)|mixed))?';
 const TEAM_MARK = `${TEAM_WORD}(?:\\s+\\S{1,4})?${TEAM_WORD}\\s*`;
 const TEAM_BEFORE_HYPHEN = new RegExp(`^${TEAM_MARK}$`);
-const TEAM_AT_END = new RegExp(`^${TEAM_MARK}(?:$|[^\\p{L}\\s])`, 'u');
 // Each hyphen tried reads the whole title: only the first few are (a real pairing holds one or two before its own).
 const MAX_HYPHENS = 8;
 const ALNUM = /[\p{L}\p{N}]/u;
@@ -208,9 +206,9 @@ const GROUP_ALONE = /^[\s&/+,-]*(?:(?:jugend|kinder|kids|nachwuchs|madchen|junge
  * ("Bonner SV Roleber-Telekom Baskets Bonn 5"), so "Blau-Weiss Bonn" is
  * split in vain — and is no pairing. Only a hyphen at the club's name parts
  * two names (the name, at most its team, the hyphen — or the hyphen, the
- * name, at most its team): "U12-Turnier beim Bonner SC" and "BTHV beim Hallen-Cup in Köln"
+ * name): "U12-Turnier beim Bonner SC" and "BTHV beim Hallen-Cup in Köln"
  * hold a hyphen of their own and are no pairing. Nor is the club's name in a
- * compound ("BTHV-Turnier in Köln", COMPOUND_TAIL).
+ * compound ("BTHV-Turnier in Köln", "Jugend-BSC Hallenturnier", COMPOUND_TAIL).
  */
 function pairingOf(title, club) {
   const names = [club?.name, ...(club?.aliases ?? [])].filter(Boolean).map(fold);
@@ -239,17 +237,18 @@ function pairingOf(title, club) {
   if (!names.length) return null;
   const atHyphen = (side, first) => names.some((n) => {
     const s = fold(side);
-    if (!first) return s.startsWith(n) && !ALNUM.test(s.charAt(n.length)) && TEAM_AT_END.test(s.slice(n.length));
+    if (!first) return s.startsWith(n) && !ALNUM.test(s.charAt(n.length));
     const at = s.lastIndexOf(n);
     return at >= 0 && !ALNUM.test(s.charAt(at - 1)) && TEAM_BEFORE_HYPHEN.test(s.slice(at + n.length));
   });
-  // After the club's name and the hyphen stands a name: a capital, and no word the club's own compound ends in.
+  // On the other side of the hyphen stands a name: a capital, and no word the club's own compound is made of
+  // ("Bonner SC-Hallenmasters", "Jugend-BSC Hallenturnier").
   const opponent = (side) => /^\p{Lu}/u.test(side) && !COMPOUND_TAIL.test(fold(side));
   let tried = 0;
   for (const m of parts[0].matchAll(BARE_HYPHEN)) {
     if (++tried > MAX_HYPHENS) break;
     const found = decided([parts[0].slice(0, m.index), parts[0].slice(m.index + 1)]);
-    if (found && atHyphen(found.sides[found.own], found.own === 0) && (found.own === 1 || opponent(found.sides[1]))) return found;
+    if (found && atHyphen(found.sides[found.own], found.own === 0) && opponent(found.sides[1 - found.own])) return found;
   }
   return null;
 }

@@ -141,7 +141,8 @@ store index — run installs unsandboxed.
   outside the pairing — a label, a lead up to a colon, a league code in
   brackets: „Telekom Baskets Bonn vs. FC Bayern München U19" is the adults'
   game. Without a spaced separator a bare hyphen parts two names only at the
-  club's name with at most its team („Bonner SC U15-SV Beuel 06": u15;
+  club's name — before the hyphen with at most its team —, the other side a
+  name and no compound of the club's („Bonner SC U15-SV Beuel 06": u15;
   „U12-Turnier beim Bonner SC" is no pairing, its class counts), among the
   title's first `MAX_HYPHENS`. So every caller passes the club (`normalizeEvent`, `refreshEvent`);
   dedup reads the event's stored `age`.
