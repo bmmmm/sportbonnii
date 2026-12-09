@@ -494,6 +494,7 @@ try {
     const open = next?.classList.contains('detail-row') ? next : null;
     return { tag: toggle?.tagName, expanded: toggle?.getAttribute('aria-expanded'), focused: document.activeElement === toggle,
       text: open?.textContent ?? null, ics: Boolean(open?.querySelector('[data-ics]')),
+      links: document.querySelectorAll('#table tbody tr:not(.detail-row) a.title').length,
       linked: [...document.querySelectorAll('#table tbody tr:not(.detail-row)')].filter((r) => r.querySelector('a.title')).every((r) => r.querySelector('.detail-toggle')?.textContent === 'Details'
         && r.querySelector('.detail-toggle').getAttribute('aria-label') === 'Details: ' + r.querySelector('a.title').firstChild.textContent) };
   })()`);
@@ -504,7 +505,8 @@ try {
   await evaluate(`document.activeElement.click(), true`);
   await settle();
   const opened = await detailInfo();
-  check(closed.tag === 'BUTTON' && closed.expanded === 'false' && closed.text === null && closed.linked
+  // `linked` alone holds for a view without a linked title: there must be one.
+  check(closed.tag === 'BUTTON' && closed.expanded === 'false' && closed.text === null && closed.links > 0 && closed.linked
     && opened.expanded === 'true' && opened.focused && opened.ics && ['Regionalliga West. Eintritt frei', 'Rugbyplatz Rheinaue', 'Rugby Club Bonn-Rhein-Sieg', 'Samstag, 17. Oktober 2026, 15:00–17:00'].every((x) => opened.text.includes(x)),
     'a title without link is a button that opens its detail (time, place, club, description), focus kept; a linked title has "Details"', `detail: ${JSON.stringify({ closed, opened })}`);
   const one = await evaluate(`(async () => {
