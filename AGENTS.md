@@ -134,12 +134,17 @@ store index — run installs unsandboxed.
   exactly one side names the club only that side counts, with what stands
   outside the pairing — a label, a lead up to a colon, a league code in
   brackets: „Telekom Baskets Bonn vs. FC Bayern München U19" is the adults'
-  game. So every caller passes the club (`normalizeEvent`, `refreshEvent`);
+  game. Without a spaced separator a bare hyphen parts two names only at the
+  club's name with at most its team („Bonner SC U15-SV Beuel 06": u15;
+  „U12-Turnier beim Bonner SC" is no pairing, its class counts), among the
+  title's first `MAX_HYPHENS`. So every caller passes the club (`normalizeEvent`, `refreshEvent`);
   dedup reads the event's stored `age`.
   `status` cancelled also from an un-negated cancel word in the title
   (German — also the split verb „fällt … aus", ausgefallen, Ausfall, „kein
   Training(sbetrieb)", the noun „Absage" at the title's start or end, not where
-  the words after it ask for one, „Absage möglich bis …" —, or cancelled/canceled/postponed — not „postponed from"). `homeGame` (games only): the title's marker, then a pairing
+  the words after it ask for one, „Absage möglich bis …" —, or cancelled/canceled/postponed — not „postponed from"). `homeGame` (games only): the title's marker (auswärts / away, then
+  Heim / home, then „Gast bei(m) …": away — home when the host named is the
+  club itself, „Fortuna Köln zu Gast beim Bonner SC"), then a pairing
   „A - B" / „A vs. B" naming the club on one side (host first; a label before
   or after it, „3. Spieltag - " or „ - Pokal", is no side; nothing spaced: a
   bare hyphen at the club's name, „Bonner SC-SV Beuel 06" — not the club's own
