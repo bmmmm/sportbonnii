@@ -381,6 +381,12 @@ test('kind: a bare „Spiel" in a pair of words, a briefing, a party and a socia
   // A Treff without a sport before it is social whatever match it comes with; one with a sport stays a training.
   for (const t of ['Fantreff vor dem Heimspiel', 'Fantreff zum Derby', 'Treff vor dem Spiel']) assert.equal(kind(t), 'veranstaltung', `${t} (was a game)`);
   for (const t of ['Lauftreff', 'Lauf-Treff', 'MTB-Treff']) assert.equal(kind(t), 'training', t);
+  // Every sport of the taxonomy counts before it, not a fixed few.
+  for (const t of ['Fechttreff', 'Judotreff', 'Bogentreff', 'Krafttreff', 'Karate-Treff', 'Boxtreff', 'Leichtathletiktreff', 'Duathlon-Treff', 'Padeltreff',
+    'Frisbeetreff', 'Ultimate-Treff', 'Discgolf-Treff', 'Cricket-Treff', 'Quidditch-Treff', 'Kajaktreff', 'Marathontreff', 'Pilates-Treff', 'Football-Treff']) {
+    assert.equal(kind(t), 'training', `${t} (was an event: its sport was not on the list)`);
+  }
+  for (const t of ['Lehrkrafttreff', 'Ellenbogentreff']) assert.equal(kind(t), 'veranstaltung', t);
 });
 
 test('home: the title marker, then a pairing, the club venue, Bonn, another postcode, a title place', () => {

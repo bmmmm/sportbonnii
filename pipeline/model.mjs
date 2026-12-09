@@ -121,10 +121,14 @@ const GEGEN_TEAM = new RegExp('(?:^|\\s)gegen\\s+(?:\\S+\\s+)?(?:\\d(?!\\d*(?:(?
   + `(?![\\p{L}\\p{N}-]*${ABSTRACT.source.slice(0, -1)}(?![\\p{L}\\p{N}]))[\\p{L}\\p{N}])`, 'u');
 const TEAM_GEGEN = /(?:^|\s)(?:herren|damen|frauen|manner|jugend|mannschaft|team|senioren|u\d{1,2}[mwx]?)\s+gegen\s/;
 
-// A Treff is a training when a sport stands before it ("Lauftreff", "Rad-Treff", "Nordic-Walking-Treff"); any
-// other is a meeting place for a group, a social date ("Jugendtreff", "Fantreff", a bare "Treff").
+// A Treff is a training when a sport stands before it ("Lauftreff", "Rad-Treff", "Nordic-Walking-Treff") — each sport
+// of registry/sports.json by the stem of its keywords, and a few more; any other is a meeting place for a group, a social date
+// ("Jugendtreff", "Fantreff", a bare "Treff").
 const TREFF = /(\p{L}+)-?treff(?![\p{L}\p{N}])/gu;
-const SPORT_BEFORE_TREFF = /(?:lauf|laufer|jogging|walk|walking|walker|rad|radler|radfahrer|bike|biker|mtb|schwimm|schwimmer|wander|wanderer|kletter|boulder|skate|skater|skating|ski|paddel|kanu|ruder|segel|tennis|badminton|ball|hockey|rugby|yoga|fitness|gymnastik|turn|tanz|triathlon|sport)$/;
+const SPORT_BEFORE_TREFF = new RegExp('(?:lauf|laufer|jogging|joggen|walk|walking|walker|marathon|athletik|rad|radler|radfahrer|bike|biker|mtb|schwimm|schwimmer|freiwasser'
+  + '|wander|wanderer|kletter|boulder|skate|skater|skating|ski|paddel|paddling|kanu|kajak|ruder|segel|tennis|padel|badminton|ball|football|hockey|rugby'
+  + '|quidditch|cricket|frisbee|ultimate|golf|yoga|pilates|fitness|gymnastik|turn|turnen|tanz|athlon|judo|karate|taekwondo|box|boxen|verteidigung'
+  + '|fecht|fechter|bogenschutzen|sport|^kraft|^bogen)$');
 // The card game, alone or in a compound ("Preisskat", "Skatturnier") — not "Skate", "Skating", "Muskat".
 const SKAT = /(?<!mu)skat(?![ei])/;
 // An evening of games, written with a hyphen ("Spieleabend" in one word holds no bare "Spiele").
