@@ -579,6 +579,15 @@ test('a read-back whose three files are not of one run is no state to ask condit
   const fromLocal = await run({ ...opts(local, reg, conditionalFetch(edited)), build: 'abc123', now: new Date('2026-10-15T10:00:00Z') });
   assert.match(fromLocal.summary, /^previous state: \d+ events from local — events\.json, status\.json and meta\.json are not of one run/m, 'a local state: the CI summary says why');
 
+  // A mixed local state that fails the shape check, then a read-back without meta.json: that one is no mixed state.
+  const broken = await mkdtemp(join(tmpdir(), 'sb-mixed-broken-'));
+  await writeFile(join(broken, 'events.json'), await file(before, 'events.json'));
+  await writeFile(join(broken, 'status.json'), '[]');
+  await writeFile(join(broken, 'meta.json'), await file(after, 'meta.json'));
+  const backed = { 'https://live.example/data/events.json': await file(after, 'events.json'), 'https://live.example/data/status.json': await file(after, 'status.json') };
+  const fromRemote = await run({ ...opts(broken, reg, conditionalFetch({ ...edited, ...backed })), previousStateUrl: 'https://live.example/data/', build: 'abc123', now: new Date('2026-10-15T10:00:00Z') });
+  assert.match(fromRemote.summary, /^previous state: \d+ events from https:\/\/live\.example\/data\/$/m, 'the local mix does not carry over to the read-back');
+
   // All three of one run: asked conditionally, as before.
   const live = {};
   for (const name of ['events.json', 'status.json', 'meta.json']) live[`https://live.example/data/${name}`] = await file(after, name);
