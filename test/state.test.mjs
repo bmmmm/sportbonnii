@@ -75,6 +75,10 @@ test('a search is kept trimmed and in whole characters; blanks alone are no filt
   assert.doesNotThrow(() => encodeURIComponent(emoji), 'half a pair would not encode');
   assert.equal(clipQuery(`${'a'.repeat(99)} b`), 'a'.repeat(99), 'no blank left at the cut');
   assert.equal(clipQuery(undefined), '');
+  // Half an emoji from outside (an input cut by code units): dropped, so the address can always be written.
+  const half = clipQuery(`Basket${'🏀'.slice(0, 1)}ball ${'🏀'.slice(1)}🏀`);
+  assert.equal(half, 'Basketball 🏀');
+  assert.equal(parseHash(formatHash({ ...defaultState(), q: clipQuery(`x${'🏀'.slice(0, 1)}`) })).q, 'x');
   for (const hash of ['#main', '#quellen']) assert.equal(isAnchor(hash), true, hash);
   for (const hash of ['', '#', '#q=main', '#ansicht=karte&sport=tennis', '#main&q=x']) assert.equal(isAnchor(hash), false, hash);
 });
