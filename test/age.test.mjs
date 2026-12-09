@@ -221,10 +221,13 @@ test('ageOf: adults, general dates and look-alikes carry none — click-TT\'s E 
 test('ageOf: a house, a charity or an office named after children or youth is no youth date', () => {
   for (const t of ['Spendenlauf für die Kinderkrebshilfe', 'Benefizturnier zugunsten des Kinderhospizes', 'Tanzabend im Jugendzentrum',
     'Turnier im Jugendhaus', 'Spende ans Kinderheim', 'Benefizspiel für das Kinderdorf', 'Lauf für das Kinderhilfswerk', 'Termin beim Jugendamt',
-    'Sommerfest der Kinderklinik', 'Vortrag der Jugendhilfe']) assert.deepEqual(ageOf(t), [], t);
+    'Sommerfest der Kinderklinik', 'Vortrag der Jugendhilfe', 'Spendenlauf für das Kinder- und Jugendhospiz', 'Vortrag Kinder- und Jugendhilfe',
+    'Tanzabend im Kinder- und Jugendhaus', 'Turnier im Kinder- und Jugendzentrum', 'Benefizlauf Jugendhospiz Bonn', 'Spende an die Kinder- und Jugendklinik',
+    'Turnier im CJD Jugenddorf']) assert.deepEqual(ageOf(t), [], t);
   // … and the words beside them still are
   for (const t of ['Kinderturnen', 'Kinderhandball', 'Kinder-Weihnachtsfeier', 'Kinderklettern', 'Kinderschwimmen', 'Jugendtraining',
-    'Jugendfeuerwehr-Lauf', 'Jugendzeltlager', 'Jugend-Hallenturnier', 'Jugendabteilung']) assert.deepEqual(ageOf(t), ['nachwuchs'], t);
+    'Jugendfeuerwehr-Lauf', 'Jugendzeltlager', 'Jugend-Hallenturnier', 'Jugendabteilung', 'Kinder- und Jugendturnier', 'Kinder- und Jugendtraining',
+    'Kinder-Turnier']) assert.deepEqual(ageOf(t), ['nachwuchs'], t);
 });
 
 test('ageOf: years of membership are no ages', () => {

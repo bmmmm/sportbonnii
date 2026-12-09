@@ -473,9 +473,12 @@ const MINIS = new RegExp(`${WORD_START}Minis${NOT_WORD}`, 'u');
 // the dative "Kindern"; the compounds left out are about adults or things (a Jugendherberge is a place, a
 // Jugendleiter grown up, Kinderbetreuung a service at an adults' date, the Kinderkrebshilfe the cause of a
 // charity run, a Jugendzentrum where the dance takes place).
-const YOUTH_ANYWHERE = /jugend(?!lich|herberge|stil|trainer|leiter|wart|schutz|arbeit|heim|ausschuss|versammlung|vorstand|kraft|zentrum|haus|amt|hilfe)|nachwuchs(?!trainer)/;
+const JUGEND_THING = 'lich|herberge|stil|trainer|leiter|wart|schutz|arbeit|heim|ausschuss|versammlung|vorstand|kraft|zentrum|haus|amt|hilfe|hospiz|krebs|klinik|dorf';
+const YOUTH_ANYWHERE = new RegExp(`jugend(?!${JUGEND_THING})|nachwuchs(?!trainer)`);
 const YOUTH_WHOLE = ['kids', 'madchen', 'knaben', 'youth'];
-const KINDER = /(?<![\p{L}\p{N}])kinder(?!n(?![\p{L}\p{N}])|schutz|betreuung|schminken|garten|krebs|hospiz|hilf|heim|dorf|haus|klinik)/u;
+// "Kinder- und Jugendhospiz" is one word written in two: its first half says what the second does.
+const KINDER = new RegExp(`(?<![\\p{L}\\p{N}])kinder(?!n(?![\\p{L}\\p{N}])|schutz|betreuung|schminken|garten|krebs|hospiz|hilf|heim|dorf|haus|klinik`
+  + `|-\\s?und\\s+jugend(?:${JUGEND_THING}))`, 'u');
 // With its umlaut, from the title as written: folded, "Prof. Schuler" would be a pupil.
 const SCHUELER = /(?<![\p{L}\p{N}])schüler/iu;
 // The boys' team, with its capital: "die jungen Wilden" are grown up.
