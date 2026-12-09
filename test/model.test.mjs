@@ -384,6 +384,9 @@ test('home: the title marker, then a pairing, the club venue, Bonn, another post
   assert.equal(spiel('Spitzenspiel: SV Beuel zu Gast beim BSC', null, hostClub), true);
   assert.equal(spiel('Fortuna Köln zu Gast bei Bonner SC II', null, hostClub), true);
   assert.equal(spiel('BSC zu Gast beim SV Beuel 06', 'Sportplatz, 53225 Bonn', hostClub), false);
+  // … but a guest at the club's own home game names none: the home word decides.
+  assert.equal(spiel('Kita zu Gast beim Heimspiel'), true);
+  assert.equal(spiel('Schulklassen zu Gast beim Heimspiel gegen Fortuna Köln', null, hostClub), true);
   assert.equal(spiel('Herren: Heim gegen TuS Pützchen'), true);
   assert.equal(spiel('U16W Home Game vs. St. Pauli'), true);
   assert.equal(spiel('Heimspiel gegen RK Heusenstamm'), true);
