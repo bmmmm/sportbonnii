@@ -480,9 +480,10 @@ const MINIS = new RegExp(`${WORD_START}Minis${NOT_WORD}`, 'u');
 const JUGEND_THING = 'lich|herberge|stil|trainer|leiter|wart|schutz|arbeit|heim|ausschuss|versammlung|vorstand|kraft|zentrum|haus|amt|hilfe|hospiz|krebs|klinik|dorf';
 const YOUTH_ANYWHERE = new RegExp(`jugend(?!${JUGEND_THING})|nachwuchs(?!trainer)`);
 const YOUTH_WHOLE = ['kids', 'madchen', 'knaben', 'youth'];
-// "Kinder- und Jugendhospiz" is one word written in two: its first half says what the second does.
+// "Kinder- und Jugendhospiz" is one word written in two: its first half says what the second does ("Kinder- und
+// Jugendliche" are both: youth).
 const KINDER = new RegExp(`(?<![\\p{L}\\p{N}])kinder(?!n(?![\\p{L}\\p{N}])|schutz|betreuung|schminken|garten|krebs|hospiz|hilf|heim|dorf|haus|klinik`
-  + `|-\\s?und\\s+jugend(?:${JUGEND_THING}))`, 'u');
+  + `|-\\s?und\\s+jugend(?:${JUGEND_THING.replace('lich|', '')}))`, 'u');
 // With its umlaut, from the title as written: folded, "Prof. Schuler" would be a pupil.
 const SCHUELER = /(?<![\p{L}\p{N}])schüler/iu;
 // The boys' team, with its capital: "die jungen Wilden" are grown up.

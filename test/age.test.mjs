@@ -227,6 +227,7 @@ test('ageOf: a house, a charity or an office named after children or youth is no
   // … and the words beside them still are
   for (const t of ['Kinderturnen', 'Kinderhandball', 'Kinder-Weihnachtsfeier', 'Kinderklettern', 'Kinderschwimmen', 'Jugendtraining',
     'Jugendfeuerwehr-Lauf', 'Jugendzeltlager', 'Jugend-Hallenturnier', 'Jugendabteilung', 'Kinder- und Jugendturnier', 'Kinder- und Jugendtraining',
+    'Schwimmkurs für Kinder- und Jugendliche',
     'Kinder-Turnier']) assert.deepEqual(ageOf(t), ['nachwuchs'], t);
 });
 
