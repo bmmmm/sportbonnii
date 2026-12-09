@@ -49,7 +49,9 @@ store index — run installs unsandboxed.
   carries `etag`/`lastModified`; `get(url, { ifNoneMatch, ifModifiedSince })`
   is conditional and resolves to `{ notModified: true }` on 304. A 429's
   error names the server's limit policy (`limitNote`: no remaining quota, no
-  wait, no partition key — the text is the same on every run).
+  wait, no partition key — the text is the same on every run). A UTF-8
+  character that a feed's line fold cut in two is joined before decoding
+  (`joinSplitCharacters`).
 - `pipeline/text.mjs` — entities, `htmlToText`, and the one way foreign markup
   is read: `tagsOf` / `elementsOf` / `stripTags`, each one pass over the text.
   No pattern may span a page or a description (`<meta[^>]+…` is quadratic on

@@ -171,6 +171,18 @@ test('encoding: header charset, then meta sniff', async () => {
   assert.match((await net.get('https://old.example/', { robots: false })).body, /Füß$/);
 });
 
+test('encoding: a line folded inside a character is joined before it is decoded', async () => {
+  // A generator that folds at 75 bytes cuts „ß" (C3 9F) in two: C3, CRLF, a blank, 9F (RFC 5545 §3.1).
+  const bytes = (...parts) => new Uint8Array(parts.flatMap((p) => (typeof p === 'string' ? [...new TextEncoder().encode(p)] : p)));
+  const routes = {
+    'https://fold.example/a.ics': new Response(bytes('SUMMARY:Gro', [0xc3, 0x0d, 0x0a, 0x20, 0x9f], 'e Halle\r\nLOCATION:S', [0xc3, 0x0a, 0x09, 0xbc], 'd\r\n')),
+    'https://fold.example/b.ics': new Response(bytes('SUMMARY:Große\r\n  Halle\r\nX:ä\r\n ö\r\n')),
+  };
+  const net = createNet(quiet({ fetchImpl: fakeFetch(routes) }));
+  assert.equal((await net.get('https://fold.example/a.ics', { robots: false })).body, 'SUMMARY:Große Halle\r\nLOCATION:Süd\r\n');
+  assert.equal((await net.get('https://fold.example/b.ics', { robots: false })).body, 'SUMMARY:Große\r\n  Halle\r\nX:ä\r\n ö\r\n', 'a fold between characters stays');
+});
+
 test('robots.txt that answers 5xx means do not crawl; 4xx means no rules', async () => {
   const down = createNet(quiet({ fetchImpl: fakeFetch({ 'https://down.example/robots.txt': new Response('', { status: 503 }), 'https://down.example/x': new Response('ok') }) }));
   await assert.rejects(down.get('https://down.example/x'), (e) => e.kind === 'error' && /robots\.txt of down\.example unavailable/.test(e.message));

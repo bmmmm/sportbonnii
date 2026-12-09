@@ -279,7 +279,29 @@ async function readCapped(res, maxBytes, truncate = false) {
   let off = 0;
   for (const c of chunks) { buf.set(c, off); off += c.byteLength; }
   const decoder = decoderFor(charsetFromContentType(res.headers.get('content-type'))) ?? decoderFor(sniffEncoding(buf)) ?? new TextDecoder('utf-8');
-  return decoder.decode(buf);
+  return decoder.decode(decoder.encoding === 'utf-8' ? joinSplitCharacters(buf) : buf);
+}
+
+/**
+ * A line break and a blank inside a UTF-8 character, taken out: an iCal generator that folds its lines by bytes
+ * cuts "ß" in two (RFC 5545 §3.1 asks the reader to restore it), and decoded as it stands the title reads "Gro��e".
+ * Only there: in well-formed UTF-8 no continuation byte follows a blank, so no other text is touched.
+ */
+function joinSplitCharacters(buf) {
+  let out = null;
+  let kept = 0;
+  let from = 0;
+  for (let nl = buf.indexOf(0x0a, 1); nl > 0 && nl + 2 < buf.length; nl = buf.indexOf(0x0a, nl + 1)) {
+    const start = buf[nl - 1] === 0x0d ? nl - 1 : nl;
+    if (start === 0 || buf[start - 1] < 0x80 || (buf[nl + 1] !== 0x20 && buf[nl + 1] !== 0x09) || (buf[nl + 2] & 0xc0) !== 0x80) continue;
+    out ??= new Uint8Array(buf.length);
+    out.set(buf.subarray(from, start), kept);
+    kept += start - from;
+    from = nl + 2;
+  }
+  if (!out) return buf;
+  out.set(buf.subarray(from), kept);
+  return out.subarray(0, kept + buf.length - from);
 }
 
 /**
