@@ -361,8 +361,10 @@ export function clubByAlias(ctx, ...texts) {
 
 // A title that calls the date off ("Training fällt aus", "Cancelled!", "POSTPONED to 2027: …") marks it
 // cancelled; the page strikes it. "Postponed from …" is the new date, which takes place.
-// The split verb takes up to five words between its halves ("fällt wegen Hallensperrung aus"), none of them "nicht".
-const CALLED_OFF = new RegExp('(?<![\\p{L}\\p{N}])(?:fallt\\s+(?:(?!nicht(?![\\p{L}\\p{N}]))[^\\s.!?]+\\s+){0,5}aus|entfallt|abgesagt|ausgefallen'
+// The split verb takes up to five words between its halves ("fällt wegen Hallensperrung aus"), none of them "nicht"
+// and none ending a sentence — a date, a day's number or a weekday keeps its dot ("fällt am 24.12. aus", "am Mo., 3. Mai").
+const DOTTED = '(?:\\d{1,2}\\.(?:\\d{1,2}\\.(?:\\d{4}|\\d{2})?)?|(?:mo|di|mi|do|fr|sa|so|wg)\\.),?';
+const CALLED_OFF = new RegExp(`(?<![\\p{L}\\p{N}])(?:fallt\\s+(?:(?!nicht(?![\\p{L}\\p{N}]))(?:[^\\s.!?]+|${DOTTED})\\s+){0,5}aus|entfallt|abgesagt|ausgefallen`
   + '|kein training|cancell?ed|postponed(?!\\W*from))(?![\\p{L}\\p{N}])|ausfall(?![\\p{L}\\p{N}])', 'u');
 // … unless that very phrase says the opposite or looks back ("entfällt nicht", "ursprünglich abgesagt").
 const NOT_CALLED_OFF = /\b(?:entfallt nicht|nicht abgesagt|ursprunglich abgesagt|(?:not|nicht) (?:cancell?ed|postponed))\b/g;
