@@ -39,10 +39,11 @@ const decode = (v) => {
 
 /**
  * A search as the state keeps it: no blanks around it (blanks alone search for nothing, so they are no
- * filter either) and at most MAX_QUERY characters — whole ones, never half an emoji.
+ * filter either) and at most MAX_QUERY characters — whole ones, never half an emoji. Half of one that
+ * comes in is dropped: the address cannot hold it (encodeURIComponent throws), and nothing is found by it.
  */
 export function clipQuery(value) {
-  return [...String(value ?? '').trim()].slice(0, MAX_QUERY).join('').trim();
+  return [...String(value ?? '').replace(/\p{Cs}/gu, '').trim()].slice(0, MAX_QUERY).join('').trim();
 }
 
 /** "#main", "#quellen": a fragment without "=" names a place on the page and says nothing about the view. */

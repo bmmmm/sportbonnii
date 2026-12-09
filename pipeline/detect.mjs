@@ -26,7 +26,9 @@ import { EVENT_SUBTYPES, ldJsonBlocks } from './adapters/jsonld.mjs';
 
 const MAX_NOTE = 600;
 const SUBTYPES = [...EVENT_SUBTYPES].join('|');
-const EVENT_TYPE_RE = new RegExp(`"@type"\\s*:\\s*(?:"[^"]*Event"|"(?:${SUBTYPES})"|\\[[^\\]]*"(?:[^"]*Event|${SUBTYPES})")`);
+// A list of types is short: with no end to it, the pattern walks back over every quote of the rest of the block,
+// from every list a hostile block opens.
+const EVENT_TYPE_RE = new RegExp(`"@type"\\s*:\\s*(?:"[^"]*Event"|"(?:${SUBTYPES})"|\\[[^\\]]{0,400}"(?:[^"]{0,100}Event|${SUBTYPES})")`);
 
 const stripBom = (s) => (s.charCodeAt(0) === 0xfeff ? s.slice(1) : s);
 const tryJson = (s) => { try { return JSON.parse(s); } catch { return undefined; } };

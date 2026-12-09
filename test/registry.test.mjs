@@ -96,9 +96,22 @@ test('each rule goes red on its own mutant', () => {
     ['tagMap to a sport the club does not have', (c) => { const k = c.clubs.find((x) => x.id === 'bsv-roleber'); k.sources[0].tagMap = { Rugby: 'rugby' }; }, /tagMap maps "Rugby" to "rugby", which is not one of the (club|source)'s sports/],
     ['a source sport twice', (c) => { const k = c.clubs.find((x) => x.id === 'bsv-roleber'); k.sources[0].sports = [k.sports[0], k.sports[0]]; }, /sources\[0\][^\n]*: sports lists a sport twice/],
     ['the same source url twice', (c) => { const [a, b] = c.clubs.filter((x) => x.sources.length); b.sources[0].url = a.sources[0].url; }, /url is already the source /],
+    ['the same source url, written another way', (c) => {
+      const [a, b] = c.clubs.filter((x) => x.sources.length);
+      const u = new URL(a.sources[0].url);
+      b.sources[0].url = `https://${u.host.toUpperCase()}:443${u.pathname}${u.search}#again`;
+    }, /url is already the source /],
     ['an include with the = form', (c) => { c.clubs.find((x) => x.sources.length).sources[0].include = ['=Bonner SC']; }, /include takes plain texts/],
     ['a two-letter alias', (c) => { gamecocks(c).aliases.push('SV'); }, /\(bonn-gamecocks\): alias "SV" is too short to name a club/],
-    ['a name in two scripts', (c) => { c.clubs.push(club('ssf-b-nn', 'SSF B\u043Enn', 'https://example.org/')); }, /\(ssf-b-nn\): name mixes Latin with Cyrillic or Greek letters/],
+    ['a two-letter alias with dots', (c) => { gamecocks(c).aliases.push('S.V.'); }, /alias "S\.V\." is too short to name a club/],
+    ['a two-letter alias written apart', (c) => { gamecocks(c).aliases.push('S V'); }, /alias "S V" is too short to name a club/],
+    ['a two-letter alias around a hyphen', (c) => { gamecocks(c).aliases.push('T-V'); }, /alias "T-V" is too short to name a club/],
+    ['a name in two scripts', (c) => { c.clubs.push(club('ssf-b-nn', 'SSF B\u043Enn', 'https://example.org/')); }, /\(ssf-b-nn\): name mixes Latin letters with those of another script/],
+    ['a name with an Armenian letter', (c) => { c.clubs.push(club('ssf-b-nn', 'SSF B\u0585nn', 'https://example.org/')); }, /\(ssf-b-nn\): name mixes Latin letters with those of another script/],
+    ['a name in fullwidth letters', (c) => { c.clubs.push(club('ssf-b-nn', 'SSF \uFF22\uFF4F\uFF4E\uFF4E', 'https://example.org/')); }, /\(ssf-b-nn\): name holds fullwidth or other compatibility forms/],
+    ['a name with a ligature', (c) => { c.clubs.push(club('ssf-b-nn', 'Sport\uFB01t Bonn', 'https://example.org/')); }, /\(ssf-b-nn\): name holds fullwidth or other compatibility forms/],
+    ['an alias with an Armenian letter', (c) => { gamecocks(c).aliases.push('Gamec\u0585cks'); }, /alias "Gamec\u0585cks" mixes Latin letters with those of another script/],
+    ['an alias in fullwidth letters', (c) => { gamecocks(c).aliases.push('\uFF27amecocks'); }, /alias "\uFF27amecocks" holds fullwidth or other compatibility forms/],
     ['website with the root dot', (c) => { c.clubs.push(club('ssf-punkt', 'Punkt Bonn', 'https://www.ssfbonn.de./')); }, /\(ssf-punkt\): website https:\/\/www\.ssfbonn\.de\.\/ is the site of ssf-bonn/],
     ['enabled not boolean', (c) => { c.platforms[0].sources[0].enabled = 'yes'; }, /enabled must be true or false/],
     ['duplicate sport id', (_, s) => { s.sports[1].id = s.sports[0].id; }, /duplicate sport id/],
@@ -142,6 +155,8 @@ test('one club, one entry: what stays valid', () => {
   assert.equal(errorsAfter((c) => { c.clubs.push(club('tt-a', 'TT A', 'https://sites.google.com/view/tt-a'), club('tt-b', 'TT B', 'https://sites.google.com/view/tt-b')); }), '');
   // A department with its own words in front is no prefix match.
   assert.equal(errorsAfter((c) => { c.clubs.push(club('tt-ssf', 'Tischtennis SSF Bonn')); }), '');
+  // An umlaut written as its letter and the dots is no compatibility form (was refused: NFKC composes it).
+  assert.equal(errorsAfter((c) => { c.clubs.push(club('buerger-sv', 'Bu\u0308rger SV', 'https://example.org/')); gamecocks(c).aliases.push('Gamecocks Bo\u0308nn'); }), '');
 });
 
 test('venues and a source kind: what is valid', () => {

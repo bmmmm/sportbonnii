@@ -104,6 +104,9 @@ test('a 429 names the limit it ran into, without the quota left, the wait or the
   }) }));
   await assert.rejects(net.get('https://tt.example/feed.ics', { robots: false }), (e) => e.message === 'HTTP 429 Too Many Requests (limit "360-in-30min"; q=360; w=1800)');
   await assert.rejects(net.get('https://plain.example/feed.ics', { robots: false }), (e) => e.message === 'HTTP 429 Too Many Requests');
+  // The server's own reason phrase may count the seconds down: the text must be the same on every run.
+  const counting = createNet(quiet({ fetchImpl: fakeFetch({ 'https://tt.example/feed.ics': new Response('', { status: 429, statusText: 'Too Many Requests - retry in 37s', headers }) }) }));
+  await assert.rejects(counting.get('https://tt.example/feed.ics', { robots: false }), (e) => e.message === 'HTTP 429 Too Many Requests (limit "360-in-30min"; q=360; w=1800)');
   assert.equal(limitNote(new Headers({ 'ratelimit-policy': `x\u00e4\u0007${'y'.repeat(500)}` })).length, ' (limit )'.length + 80);
 });
 
@@ -166,6 +169,18 @@ test('encoding: header charset, then meta sniff', async () => {
   const routes = { 'https://old.example/': new Response(latin1, { headers: { 'content-type': 'text/html' } }) };
   const net = createNet(quiet({ fetchImpl: fakeFetch(routes) }));
   assert.match((await net.get('https://old.example/', { robots: false })).body, /Füß$/);
+});
+
+test('encoding: a line folded inside a character is joined before it is decoded', async () => {
+  // A generator that folds at 75 bytes cuts „ß" (C3 9F) in two: C3, CRLF, a blank, 9F (RFC 5545 §3.1).
+  const bytes = (...parts) => new Uint8Array(parts.flatMap((p) => (typeof p === 'string' ? [...new TextEncoder().encode(p)] : p)));
+  const routes = {
+    'https://fold.example/a.ics': new Response(bytes('SUMMARY:Gro', [0xc3, 0x0d, 0x0a, 0x20, 0x9f], 'e Halle\r\nLOCATION:S', [0xc3, 0x0a, 0x09, 0xbc], 'd\r\n')),
+    'https://fold.example/b.ics': new Response(bytes('SUMMARY:Große\r\n  Halle\r\nX:ä\r\n ö\r\n')),
+  };
+  const net = createNet(quiet({ fetchImpl: fakeFetch(routes) }));
+  assert.equal((await net.get('https://fold.example/a.ics', { robots: false })).body, 'SUMMARY:Große Halle\r\nLOCATION:Süd\r\n');
+  assert.equal((await net.get('https://fold.example/b.ics', { robots: false })).body, 'SUMMARY:Große\r\n  Halle\r\nX:ä\r\n ö\r\n', 'a fold between characters stays');
 });
 
 test('robots.txt that answers 5xx means do not crawl; 4xx means no rules', async () => {

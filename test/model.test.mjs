@@ -99,6 +99,43 @@ test('a title can call the date off with a split verb, a noun or „Kein Trainin
   for (const t of ['Training fällt heute nicht aus', 'Ausfallschritt-Workshop', 'Ausgefallene Kostüme gesucht', 'Der Vorhang fällt. Party aus Anlass des Jubiläums']) {
     assert.equal(status(t), 'confirmed', t);
   }
+  // „Kein Training" as the clubs also write it; no other word that starts with it.
+  for (const t of ['Kein Trainingsbetrieb (Herbstferien)', 'Kein Trainingsbetrieb', 'Kein Trainings- und Spielbetrieb', 'Kein Spiel- und Trainingsbetrieb in den Ferien']) assert.equal(status(t), 'cancelled', t);
+  // The noun „Absage" where it stands for the date — at the title's start or end —, not where it asks for an answer.
+  for (const t of ['ABSAGE Heimspiel gegen TV Beuel', 'Absage: Training', 'Heimspiel – Absage', 'Training (Absage)', 'Absage', 'Absage!!! Lauftreff']) {
+    assert.equal(status(t), 'cancelled', t);
+  }
+  for (const t of ['Absagen bitte bis Freitag', 'Absage bis Freitag an den Trainer', 'Absage bitte per WhatsApp', 'Training: Zu- oder Absage bis Mittwoch',
+    'Zusage/Absage Weihnachtsfeier', 'Weihnachtsfeier: Zu-/Absage', 'Um Absage wird gebeten', 'Training - Absage bis 12 Uhr möglich', 'Weihnachtsfeier (Absage bis 1.12.)',
+    'Heimspiel - keine Absage', 'Absagefrist Trainingslager']) {
+    assert.equal(status(t), 'confirmed', t);
+  }
+  // … nor where the words after it ask for one, whatever the first of them is.
+  for (const t of ['Absage-Frist beachten: Turnier', 'Absage möglich bis 1.12.: Turnier', 'Absage der Teilnahme bitte an Trainer', 'Absage rechtzeitig per Mail: Sommerfest',
+    'Absage spätestens Freitag']) {
+    assert.equal(status(t), 'confirmed', t);
+  }
+  for (const t of ['Absage Training 24.12.', 'Training – Absage', 'Absage des Heimspiels am Samstag', 'Absage - Training', 'Absage Training bis auf Weiteres', 'Absage: Training bis Freitag']) {
+    assert.equal(status(t), 'cancelled', t);
+  }
+  // A request word asks only right after the noun: further on it belongs to the date called off.
+  for (const t of ['Absage Training bis Ende Januar', 'Absage Training bis 15.1.', 'Absage Jugendtraining bis Ostern', 'Absage aller Trainings bis Ende der Ferien',
+    'Absage Training wegen Hallensperrung bis 10.1.', 'Absage Heimspiel – Teilnahme der Gäste nicht möglich']) {
+    assert.equal(status(t), 'cancelled', `${t} (was confirmed: a request word anywhere up to a colon asked)`);
+  }
+  for (const t of ['Zu- oder Absage bis Mittwoch', 'Absage bis Mittwoch']) assert.equal(status(t), 'confirmed', t);
+  for (const t of ['Kein Trainingslager ohne Anmeldung', 'Keine Trainingspause in den Ferien', 'Trainingsbetrieb ab 7. Januar']) assert.equal(status(t), 'confirmed', t);
+  // The day it falls on has dots of its own; a sentence that ends between the halves still parts them.
+  for (const t of ['Training fällt am 24.12. aus', 'Training fällt am 24.12.2026 aus', 'Training fällt vom 22.12. bis 6.1. aus', 'Training fällt am 24. Dezember aus',
+    'Das Training fällt am 3. Advent aus', 'Training fällt am Mo., 5.1. aus', 'Training fällt wg. Hallensperrung aus', 'Training fällt am 24.12 aus', 'Training fällt vom 24.-26.12. aus',
+    'Training fällt am 24./25.12. aus', 'Training fällt am 24. Dez. aus', 'Training fällt am 3. Jan. 2027 aus']) {
+    assert.equal(status(t), 'cancelled', t);
+  }
+  for (const t of ['Training fällt am 24.12. nicht aus', 'Die Entscheidung fällt. Am 24.12. gehen wir aus', 'Entscheidung fällt am Abend. Wir gehen aus',
+    'Der Startschuss fällt um 10 Uhr. Anmeldung aus dem Vorjahr gilt', 'Der Vorhang fällt. Party aus Anlass des Jubiläums',
+    'Die Entscheidung fällt im Dez. nicht aus dem Bauch']) {
+    assert.equal(status(t), 'confirmed', t);
+  }
 });
 
 test('foreign text has an end: a place is cut, an endless link dropped, no character halved', () => {
@@ -122,6 +159,17 @@ test('location: a part another one already says goes — as whole words, not as 
 test('location: geocoder tails go, with a hyphen or without', () => {
   assert.equal(asClub({ location: 'Schulzentrum Much, Fritz-Wilhelm-Straße, Nordrhein Westfalen' }).location, 'Schulzentrum Much, Fritz-Wilhelm-Straße');
   assert.equal(asClub({ location: 'Sportpark Nord, 53117, Bonn, Nordrhein-Westfalen, Deutschland' }).location, 'Sportpark Nord, 53117 Bonn');
+});
+
+test('location: only as many parts are read as the five kept ones can need', () => {
+  // Every part was compared with every part before it: 10 000 of them took half a minute.
+  const started = performance.now();
+  const parts = Array.from({ length: 10_000 }, (_, i) => `Platz ${i}`);
+  assert.equal(asClub({ location: parts.join(', ') }).location, parts.slice(0, 5).join(', '));
+  assert.equal(asClub({ location: `Halle, ${'Halle, Deutschland, '.repeat(5_000)}53117, Bonn` }).location, 'Halle, 53117 Bonn', 'a part that is dropped is not counted');
+  assert.equal(asClub({ location: 'A, 11111, 22222, 33333, 44444, B, C, D, 53117, Bonn, E' }).location, 'A, 44444 B, C, D, 53117 Bonn', 'postcodes that drop out leave room');
+  const ms = performance.now() - started;
+  assert.ok(ms < 1000, `${Math.round(ms)} ms`);
 });
 
 test('location: a place in capitals throughout is set in title case; codes, mixed text, home and the venue stay', () => {
@@ -237,6 +285,15 @@ test('caps: title 200, description 400, both with an ellipsis', () => {
   assert.equal(clip('kurz', 10), 'kurz');
 });
 
+test('a description is read once, however long a run of blanks in it', () => {
+  // The blanks before a line end were looked for from every blank of a run: 50 000 of them took seconds.
+  const started = performance.now();
+  assert.equal(asClub({ description: `Treffpunkt${' '.repeat(50_000)}Halle 3` }).description, 'Treffpunkt…');
+  assert.equal(asClub({ description: `Treffpunkt${' \t'.repeat(25_000)}\nHalle 3 \t\n\n\n\nBitte pünktlich` }).description, 'Treffpunkt\nHalle 3\n\nBitte pünktlich');
+  const ms = performance.now() - started;
+  assert.ok(ms < 1000, `${Math.round(ms)} ms`);
+});
+
 test('exclude: case-insensitive against title and tags', () => {
   assert.equal(asPlatform({ title: 'Fahrrad-DEMONSTRATION am Rhein' }), null);
   assert.equal(asPlatform({ title: 'Radtour', tags: ['Demonstration'] }), null);
@@ -277,6 +334,10 @@ test('sports: a keyword of 8 letters or more also counts inside a compound, a sh
   assert.deepEqual(of('Lauftreff'), ['leichtathletik']);
   assert.deepEqual(of('Ablauf der Saison'), ['sonstiges']);
   assert.deepEqual(of('Laufbahnberatung'), ['sonstiges']);
+  // Skating and table tennis' round-the-table game end in -lauf too; a Laufzettel is a form.
+  for (const t of ['Öffentlicher Eislauf', 'Eislauf-Disco', 'Rundlauf-Turnier', 'Laufzettel abgeben', 'Eiskunstlauf Schaulaufen', 'Eisschnelllauf', 'Schlittschuhlaufen', 'Warmlaufen vor dem Spiel']) assert.deepEqual(of(t), ['sonstiges'], t);
+  assert.deepEqual(sports('Tischtennis-Rundlauf'), ['tischtennis']);
+  for (const t of ['Staffellauf', 'Spendenlauf', 'Fackellauf', 'Crosslauf', 'Bonner Stadtrundlauf', 'Preislauf', 'Siegerehrung des Silvesterlaufs', '5-km-Lauf']) assert.deepEqual(of(t), ['leichtathletik'], t);
   assert.deepEqual(of('Boxenstopp Fahrradwerkstatt'), ['radsport']);
   assert.deepEqual(sports('Tisch-Tennis Turnier'), ['tischtennis'], 'written apart, still not tennis');
   assert.deepEqual(sports('Table Tennis Open'), ['tischtennis']);
@@ -317,6 +378,15 @@ test('kind: a bare „Spiel" in a pair of words, a briefing, a party and a socia
     assert.equal(kind(t), 'veranstaltung', t);
   }
   for (const t of ['Spiel', 'Spiel gegen TV Rheindorf', 'Heimspiel Herren', 'Olympische Spiele', 'BLOCKER friendlies Darmstadt']) assert.equal(kind(t), 'spiel', t);
+  // A Treff without a sport before it is social whatever match it comes with; one with a sport stays a training.
+  for (const t of ['Fantreff vor dem Heimspiel', 'Fantreff zum Derby', 'Treff vor dem Spiel']) assert.equal(kind(t), 'veranstaltung', `${t} (was a game)`);
+  for (const t of ['Lauftreff', 'Lauf-Treff', 'MTB-Treff']) assert.equal(kind(t), 'training', t);
+  // Every sport of the taxonomy counts before it, not a fixed few.
+  for (const t of ['Fechttreff', 'Judotreff', 'Bogentreff', 'Krafttreff', 'Karate-Treff', 'Boxtreff', 'Leichtathletiktreff', 'Duathlon-Treff', 'Padeltreff',
+    'Frisbeetreff', 'Ultimate-Treff', 'Discgolf-Treff', 'Cricket-Treff', 'Quidditch-Treff', 'Kajaktreff', 'Marathontreff', 'Pilates-Treff', 'Football-Treff']) {
+    assert.equal(kind(t), 'training', `${t} (was an event: its sport was not on the list)`);
+  }
+  for (const t of ['Lehrkrafttreff', 'Ellenbogentreff']) assert.equal(kind(t), 'veranstaltung', t);
 });
 
 test('home: the title marker, then a pairing, the club venue, Bonn, another postcode, a title place', () => {
@@ -328,6 +398,18 @@ test('home: the title marker, then a pairing, the club venue, Bonn, another post
   assert.equal(spiel('TSV Bonn rrh. 3. Männer vs. HSG GEISLAR-OBERKASSEL (auswärts)', 'SPORTHALLE RINGSTRASSE, BONN'), false);
   assert.equal(spiel("Men's Regionalliga Away"), false);
   assert.equal(spiel('Damen zu Gast bei TuS Pützchen', 'Sportplatz Pützchen, Bonn'), false);
+  assert.equal(spiel('Spieltag: zu Gast beim TV Geislar'), false, '„bei" with its article');
+  assert.equal(spiel('Herren zu Gast beim Godesberger TV', 'Pennenfeldhalle, Bonn'), false);
+  assert.equal(spiel('Gastgeber beim Turnier der Stadtmeister', 'Sportpark Nord, 53117 Bonn'), true, 'the host is no guest');
+  // … and the guest is the other side where the host named is the club itself.
+  const hostClub = { name: 'Bonner SC', aliases: ['BSC'] };
+  assert.equal(spiel('Fortuna Köln zu Gast beim Bonner SC', 'Sportpark Nord, 53117 Bonn', hostClub), true);
+  assert.equal(spiel('Spitzenspiel: SV Beuel zu Gast beim BSC', null, hostClub), true);
+  assert.equal(spiel('Fortuna Köln zu Gast bei Bonner SC II', null, hostClub), true);
+  assert.equal(spiel('BSC zu Gast beim SV Beuel 06', 'Sportplatz, 53225 Bonn', hostClub), false);
+  // … but a guest at the club's own home game names none: the home word decides.
+  assert.equal(spiel('Kita zu Gast beim Heimspiel'), true);
+  assert.equal(spiel('Schulklassen zu Gast beim Heimspiel gegen Fortuna Köln', null, hostClub), true);
   assert.equal(spiel('Herren: Heim gegen TuS Pützchen'), true);
   assert.equal(spiel('U16W Home Game vs. St. Pauli'), true);
   assert.equal(spiel('Heimspiel gegen RK Heusenstamm'), true);
@@ -349,6 +431,42 @@ test('home: the title marker, then a pairing, the club venue, Bonn, another post
   assert.equal(spiel('easyCredit BBL - Telekom Baskets Bonn vs. Hamburg Towers', null, baskets), true);
   assert.equal(spiel('Bonner SV Roleber - Bonner SV Roleber II', 'Halle, 53229 Bonn', roleber), true, 'both sides name it: the place decides');
   assert.equal(spiel('Blau-Weiss Bonn-TV Beuel', null, { name: 'Blau-Weiss Bonn' }), true, 'a hyphen inside the name splits in vain');
+  // … and only a hyphen at the club's name parts two names: a compound elsewhere in the title is no opponent.
+  const bsc = { name: 'Bonner SC', aliases: ['BSC'] };
+  assert.equal(spiel('U12-Turnier beim Bonner SC', null, bsc), null, 'was an away game: „U12" the host');
+  assert.equal(spiel('Jugend-Hallenturnier des Bonner SC', 'Sportpark Nord, 53117 Bonn', bsc), true, 'the place decides');
+  assert.equal(spiel('BSC beim Hallen-Cup in Köln', 'Sporthalle, 50667 Köln', bsc), false, 'was a home game: „BSC beim Hallen" the host');
+  assert.equal(spiel('Bonner SC Turnier in Köln-Deutz', null, bsc), false);
+  assert.equal(spiel('Bonner SC II-SV Beuel 06', null, bsc), true, 'a team number between the name and the hyphen');
+  assert.equal(spiel('Telekom Baskets Bonn 4-Bonner SC', null, bsc), false);
+  assert.equal(spiel('SV Beuel 06 U15-Bonner SC', null, bsc), false);
+  // The team after the name is a word as well as a number, on either side of the hyphen — and nothing else is.
+  assert.equal(spiel('Bonner SC Damen-Fortuna Köln Damen', null, bsc), true, 'was null: only a number was a team');
+  assert.equal(spiel('Fortuna Köln Damen-Bonner SC Damen', null, bsc), false);
+  assert.equal(spiel('Bonner SC 2. Herren-TuS Pützchen', null, bsc), true);
+  assert.equal(spiel('Bonner SC U19-SV Beuel 06 U19', null, bsc), true);
+  assert.equal(spiel('SV Beuel 06-Bonner SC II, 106B501 (SpNr. 4)', null, bsc), false, 'the match code after it');
+  assert.equal(spiel('Bonner SC Frauen beim Hallen-Cup in Köln', null, bsc), false, 'the place: no pairing');
+  assert.equal(spiel('Jugend-BSC Hallenturnier', 'Sportpark Nord, 53117 Bonn', bsc), true, 'was away: anything could follow the name');
+  // Behind the hyphen the club's name may take more words: the side before it decides, and a name of a club is one.
+  assert.equal(spiel('SC Fortuna Köln-Bonner SC Damen Kreisliga A', null, bsc), false, 'was null: only a team might follow the name');
+  assert.equal(spiel('Fortuna Köln-Bonner SC Hallenmasters', null, bsc), false, 'was null');
+  // … and not one that joins the club's name to a word of its own: a compound names no opponent, the place decides.
+  const bthv = { name: 'Bonner THV', aliases: ['BTHV'] };
+  assert.equal(spiel('BTHV-Turnier in Köln', null, bthv), false, 'was a home game: „Turnier in Köln" the guest');
+  assert.equal(spiel('BSC-Turnier', null, bsc), null);
+  assert.equal(spiel('Bonner SC-Hallenmasters in Troisdorf', null, bsc), false);
+  assert.equal(spiel('Bonner SC-Hallenmasters', 'Sportpark Nord, 53117 Bonn', bsc), true, 'the place decides');
+  assert.equal(spiel('BSC-Jugend beim Turnier in Köln', null, bsc), false);
+  assert.equal(spiel('BTHV-Damen: Pokalspiel in Mülheim', null, bthv), false);
+  assert.equal(spiel('BSC-eigenes Turnier in Hennef', null, bsc), false, 'no capital, no name');
+  // A club that writes its name in lower case is a name all the same; an inflected word in lower case is none.
+  const tbb = { name: 'Telekom Baskets Bonn' };
+  for (const t of ['Telekom Baskets Bonn-ratiopharm ulm', 'Telekom Baskets Bonn-ratiopharm Ulm']) assert.equal(spiel(t, null, tbb), true, `${t} (was null: no capital)`);
+  assert.equal(spiel('BSC-offener Spieltag in Hennef', null, bsc), false);
+  for (const t of ['Bonner SC-Fortuna Köln', 'Bonner SC-Tura Oberdrees', 'BSC-Jugend 07 Bergheim', 'Bonner SC-Cuprum Köln', 'Bonner SC-Spielvereinigung Porz', 'BSC-Turnerschaft Bonn']) {
+    assert.equal(spiel(t, null, bsc), true, t);
+  }
   assert.equal(spiel('Pokalspiel in Runde 2'), null, 'a capitalised noun after „in" is no place');
   assert.equal(spiel('Meisterschaft in Einzel und Doppel'), null);
   assert.equal(spiel('Turnier in Präsenz'), null);
@@ -449,6 +567,12 @@ test('text helpers: entities, tags, whitespace', () => {
   assert.equal(singleLineText('&lt;img src=x onerror=alert(1)&gt;'), '<img src=x onerror=alert(1)>');
   assert.equal(htmlToText('<p>Eins</p><p>Zwei<br>Drei</p><ul><li>a</li></ul>'), 'Eins\nZwei\nDrei\n- a');
   assert.equal(decodeEntities('&auml;&szlig;&unknown;'), 'äß&unknown;');
+  // Half a character is none: a surrogate's number stays as written, the pair's own number is the character.
+  assert.equal(decodeEntities('a&#xD800;b&#55296;c&#xDFFF;d'), 'a&#xD800;b&#55296;c&#xDFFF;d');
+  // … but a pair written as its two halves (a CMS that counts in UTF-16) is the character.
+  assert.equal(decodeEntities('Lauf &#55356;&#57283; am Rhein'), 'Lauf \u{1F3C3} am Rhein');
+  assert.equal(decodeEntities('&#xD83C;&#xDFC3;&#xD83C;x&#xDFC3;'), '\u{1F3C3}&#xD83C;x&#xDFC3;');
+  assert.equal(decodeEntities('&#x1F3C9;&#127945;&#xD7FF;&#xE000;'), '🏉🏉\uD7FF\uE000');
 });
 
 test('tz: Berlin offsets across DST, gaps, window boundaries', () => {

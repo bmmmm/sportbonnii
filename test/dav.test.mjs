@@ -39,3 +39,27 @@ test('DAV: a changed layout fails; broken dates or foreign links make the result
     assert.equal(r.warnings.length, 1);
   }
 });
+
+test('DAV: the overview is read tag by tag — unclosed tags by the thousand are read once', () => {
+  // The cards were cut out by a pattern that spans the page: 500 unclosed card tags (19 KB) took five seconds, 2 000
+  // more than five minutes. A run of line ends between two dates was walked once per line end.
+  const card = '<div class="col-6 isotope-item activity-10"><h4>Klettersteig</h4><p class="no-m">08.04.2027</p><a class="overlay-link" title="x" href="/termine/2027-4-8/klettersteig/">&nbsp;</a></div>';
+  const page = (body) => `<div class="isotope-container">${body}`;
+  const started = performance.now();
+  for (const [piece, times] of [['<div class="isotope-item activity-10" ', 500], ['<div class="', 8_000], ['<div ', 8_000]]) {
+    assert.throws(() => parseOverview(page(piece.repeat(times)), base, activities), /activity cards missing/, piece);
+  }
+  for (const piece of ['<h4 ', '<p class="no-m" ', '<a class="overlay-link" ', '<h4>', '<p class="no-m">']) {
+    const r = parseOverview(page(card + card.replace('</div>', `${piece.repeat(16_000)}</div>`)), base, activities);
+    assert.equal(r.events.length, 2, piece);
+    assert.equal(r.partial, undefined, piece);
+  }
+  const spaced = parseOverview(page(card.replace('08.04.2027', `08.04.2027${'\r'.repeat(19_000)}x`).repeat(3)), base, activities);
+  assert.equal(spaced.events.length, 0);
+  assert.equal(spaced.warnings.length, 3);
+  const ms = performance.now() - started;
+  assert.ok(ms < 1000, `${Math.round(ms)} ms`);
+  // Read as before: the first heading, the dated paragraph, the overlay link — whatever stands around them.
+  const odd = card.replace('<h4>', '<p>Neu<H4 class="t">').replace('</h4>', '</H4><h4>Zweite</h4>').replace('08.04.2027', '08.04.2027 – 10.04.2027').replace('<a class', '<a href="/termine/x/">Mehr</a><a class');
+  assert.deepEqual(parseOverview(page(odd), base, activities).events.map((e) => [e.title, e.startDate, e.endDate, e.uid]), [['Klettersteig', '2027-04-08', '2027-04-11', '/termine/2027-4-8/klettersteig/']]);
+});

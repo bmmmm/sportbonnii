@@ -160,7 +160,8 @@ export function extractJsonLdEvents(html, pageUrl) {
     if (seen.has(uid)) continue;
     seen.add(uid);
     if (start.zoneless || end?.zoneless) zoneless++;
-    const status = typeof node.eventStatus === 'string' && node.eventStatus.includes('EventCancelled') ? 'cancelled' : 'confirmed';
+    // Postponed is "to a day not yet known": the day named is off, as a title's "POSTPONED" says (model.mjs).
+    const status = typeof node.eventStatus === 'string' && /Event(?:Cancelled|Postponed)/.test(node.eventStatus) ? 'cancelled' : 'confirmed';
     const common = {
       uid, recurrenceId: '', title,
       description: descriptionText(typeof node.description === 'string' ? node.description : ''),

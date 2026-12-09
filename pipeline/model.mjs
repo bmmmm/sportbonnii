@@ -121,10 +121,18 @@ const GEGEN_TEAM = new RegExp('(?:^|\\s)gegen\\s+(?:\\S+\\s+)?(?:\\d(?!\\d*(?:(?
   + `(?![\\p{L}\\p{N}-]*${ABSTRACT.source.slice(0, -1)}(?![\\p{L}\\p{N}]))[\\p{L}\\p{N}])`, 'u');
 const TEAM_GEGEN = /(?:^|\s)(?:herren|damen|frauen|manner|jugend|mannschaft|team|senioren|u\d{1,2}[mwx]?)\s+gegen\s/;
 
-// A meeting place for a group is a social date, not a training ("Lauftreff" is one).
-const SOCIAL_TREFF = ['treff', 'jugendtreff', 'seniorentreff', 'elterntreff', 'vereinstreff', 'mitgliedertreff', 'helfertreff'];
+// A Treff is a training when a sport stands before it ("Lauftreff", "Rad-Treff", "Nordic-Walking-Treff") — each sport
+// of registry/sports.json by the stem of its keywords, and a few more; any other is a meeting place for a group, a social date
+// ("Jugendtreff", "Fantreff", a bare "Treff").
+const TREFF = /(\p{L}+)-?treff(?![\p{L}\p{N}])/gu;
+const SPORT_BEFORE_TREFF = new RegExp('(?:lauf|laufer|jogging|joggen|walk|walking|walker|marathon|athletik|rad|radler|radfahrer|bike|biker|mtb|schwimm|schwimmer|freiwasser'
+  + '|wander|wanderer|kletter|boulder|skate|skater|skating|ski|paddel|paddling|kanu|kajak|ruder|segel|tennis|padel|badminton|ball|football|hockey|rugby'
+  + '|quidditch|cricket|frisbee|ultimate|golf|yoga|pilates|fitness|gymnastik|turn|turnen|tanz|athlon|judo|karate|taekwondo|box|boxen|verteidigung'
+  + '|fecht|fechter|bogenschutzen|sport|^kraft|^bogen)$');
 // The card game, alone or in a compound ("Preisskat", "Skatturnier") — not "Skate", "Skating", "Muskat".
 const SKAT = /(?<!mu)skat(?![ei])/;
+// An evening of games, written with a hyphen ("Spieleabend" in one word holds no bare "Spiele").
+const GAMES_EVENING = /(?<![\p{L}\p{N}])spiele-(?:abend|nachmittag|treff)/u;
 
 // A word ending in -spiel is a match ("Heimspiel", not "Beispiel"); the bare word is one too, but not as one of
 // a pair ("Sport, Spiel und Spaß", "Spiel- und Sportfest", "Spaß & Spiel").
@@ -143,13 +151,14 @@ const TEAM_VS = /\b\d\.\s?(damen|herren|frauen|manner|mannschaft)\b.*\s[–-]\s/
 export function eventKind(title, tags = [], source = null) {
   const t = fold([title, ...tags].join(' \n '));
   if (t.includes('training') || t.includes('practice') || ['gym', 'activate', 'sportshall'].some((w) => hasWhole(t, w))
-    || (t.match(/\p{L}*treff(?![\p{L}\p{N}])/gu) ?? []).some((w) => !SOCIAL_TREFF.includes(w))
+    || [...t.matchAll(TREFF)].some((m) => SPORT_BEFORE_TREFF.test(m[1]))
     || hasWordStart(t, 'tryout') || hasWordStart(t, 'try-out')) return 'training';
-  // A celebration, a trophy handover, a briefing, a party, a board or a card game is no match, whatever else the title says
-  // ("Wir feiern … – Jubiläumsspiel" is still one: a word ending in -spiel outweighs the verb, a bare "Spiel" not).
-  if (hasWordEnd(t, 'feier') || (hasWhole(t, 'feiern') && !/\p{L}spiel(?![\p{L}\p{N}])/u.test(t))
-    || ['feierstunde', 'ubergabe', 'besprechung', 'brettspiel', 'game night', 'doppelkopf'].some((w) => t.includes(w))
-    || hasWordEnd(t, 'party') || SKAT.test(t)) return 'veranstaltung';
+  // A celebration, a trophy handover, a briefing, a party, a board or a card game, a Treff without a sport (a training
+  // returned above) is no match, whatever else the title says ("Fantreff vor dem Heimspiel"; "Wir feiern … –
+  // Jubiläumsspiel" is still one: a word ending in -spiel outweighs the verb, a bare "Spiel" not).
+  if (hasWordEnd(t, 'feier') || /treff(?![\p{L}\p{N}])/u.test(t) || (hasWhole(t, 'feiern') && !/\p{L}spiel(?![\p{L}\p{N}])/u.test(t))
+    || ['feierstunde', 'ubergabe', 'besprechung', 'brettspiel', 'kartenspiel', 'gesellschaftsspiel', 'game night', 'doppelkopf'].some((w) => t.includes(w))
+    || hasWordEnd(t, 'party') || SKAT.test(t) || GAMES_EVENING.test(t)) return 'veranstaltung';
   if (COMPOUND_SPIEL.test(t) || BARE_SPIEL.test(t)
     || ['spieltag', 'turnier', 'tourney', 'meisterschaft', 'championship', 'pokal', 'wettkampf', 'regatta', 'ligatermin'].some((w) => t.includes(w))
     || hasWordEnd(t, 'liga') || hasWordEnd(t, 'finale') || ['vs', 'derby', 'cup', 'game', 'match', 'friendly', 'friendlies'].some((w) => hasWhole(t, w))
@@ -161,8 +170,30 @@ export function eventKind(title, tags = [], source = null) {
 // Read on the title as written (the age classes need its capitals), so "VS" is matched as such.
 const PAIR_SEP = /\s(?:[-–—:]|vs\.?)\s/gi;
 const BARE_HYPHEN = /(?<=[\p{L}\p{M}\p{N}.])-(?=\p{L})/gu;
+// What may stand between a club's name and a bare hyphen after it: its team, a number or a word ("Telekom Baskets
+// Bonn 4-…", "Bonner SC II-…", "Bonner SC Damen-…", "Bonner SC 2. Herren-…").
+const TEAM_WORD = '(?:\\s+(?:damen|herren|frauen|manner|madchen|jungen|jugend|junior(?:en|innen)|senior(?:en|innen)|mixed))?';
+const TEAM_MARK = `${TEAM_WORD}(?:\\s+\\S{1,4})?${TEAM_WORD}\\s*`;
+const TEAM_BEFORE_HYPHEN = new RegExp(`^${TEAM_MARK}$`);
+// Each hyphen tried reads the whole title: only the first few are (a real pairing holds one or two before its own).
+const MAX_HYPHENS = 8;
+const ALNUM = /[\p{L}\p{N}]/u;
+// What a club's name is joined to in a compound of its own ("BTHV-Turnier in Köln", "Bonner SC-Hallenmasters",
+// "BSC-Jugend beim Cup"): a date or a group of the club, no opponent ("Jugend 07 Bergheim" is one).
+const COMPOUND_TAIL = /^\p{L}*(?:turnier|tourney|cup|pokal|masters|open|camp|fest|feier|party|tag|treff|training|spiele?|meisterschaft(?:en)?|liga|lauf|mannschaft|jugend(?!\s*\d)|nachwuchs|damen|herren|frauen|manner|junior(?:en|innen)|senior(?:en|innen)|mitglieder|fans|versammlung|fahrt|abend|event|challenge|trophy|kurs|lehrgang|workshop|lager)(?![\p{L}\p{N}])/u;
 // What a feed puts before or after the pairing: the matchday, the round, the competition.
 const PAIR_LABEL = /spieltag|pokal|liga|league|finale|runde|cup|bbl|meisterschaft|play-?off|testspiel|freundschaftsspiel/;
+
+const VS = /\svs\.?\s/i;
+const BRACKETS = /\([^()]*\)/g;
+// What stands beside a spaced dash and is no team (folded): a time, a venue, a training, a group, a date of the
+// club's own, a word that calls it off. Towns end like some of them ("Bergheim", "Krefeld"): -heim and -feld are none.
+const NO_TEAM = new RegExp('\\d{1,2}[:.]\\d{2}|\\d\\s*uhr(?![\\p{L}\\p{N}])|(?<![\\p{L}\\p{N}])(?:mo|di|mi|do|fr|sa|so)\\.?\\s+\\d|(?:mon|diens|donners|frei|sams|sonn)tag|mittwoch'
+  + '|halle\\s*\\d|\\p{L}(?:halle|platz|bad|zentrum|stadion|schule|raum|saal)(?![\\p{L}\\p{N}])|(?:vereins|club|sport)heim'
+  + '|training|turnen|gruppe|anfanger|fortgeschritten|ferien|anmeldung|sitzung|versammlung|workshop|lehrgang|turnier|ausflug'
+  + '|(?:kurs|treff|camp|feier|fest|lager|tag|fahrt|cup|pokal|termin)(?![\\p{L}\\p{N}])|fallt|abgesagt|ausfall|absage', 'u');
+// A half that is a group and nothing else ("Jugend", "Kinder", "Mädchen und Jungen"): no team's name.
+const GROUP_ALONE = /^[\s&/+,-]*(?:(?:jugend|kinder|kids|nachwuchs|madchen|jungen|junior(?:en|innen)?|schuler(?:innen)?|knaben|youth|bambini|minis|und)[\s&/+,-]*)+$/;
 
 /**
  * The pairing a title holds, or null: `sides` — the two halves as written,
@@ -173,7 +204,11 @@ const PAIR_LABEL = /spieltag|pokal|liga|league|finale|runde|cup|bbl|meisterschaf
  * separator that no split decides is a pairing without sides (`own` null).
  * Without a spaced separator a bare hyphen between two names is tried
  * ("Bonner SV Roleber-Telekom Baskets Bonn 5"), so "Blau-Weiss Bonn" is
- * split in vain — and is no pairing.
+ * split in vain — and is no pairing. Only a hyphen at the club's name parts
+ * two names (the name, at most its team, the hyphen — or the hyphen, the
+ * name): "U12-Turnier beim Bonner SC" and "BTHV beim Hallen-Cup in Köln"
+ * hold a hyphen of their own and are no pairing. Nor is the club's name in a
+ * compound ("BTHV-Turnier in Köln", "Jugend-BSC Hallenturnier", COMPOUND_TAIL).
  */
 function pairingOf(title, club) {
   const names = [club?.name, ...(club?.aliases ?? [])].filter(Boolean).map(fold);
@@ -192,12 +227,29 @@ function pairingOf(title, club) {
       const found = decided([parts.slice(0, i).join(' - '), parts.slice(i).join(' - ')]);
       if (found) return found;
     }
-    return { sides: null, own: null, labels };
+    // No split decides. Two names still make a pairing — a half that is a hall, a time, a group or a date of its
+    // own makes none ("Jugendtraining - Halle 2"): that dash parts no teams. Unless another half is a team: neither
+    // such a half nor a group alone ("TSV Bonn - Jugend 07 Bergheim, 3. Spieltag" is a pairing, "Jugend - Kreispokal" none).
+    const half = (s) => fold(s.replace(BRACKETS, ' '));
+    const team = (s) => !NO_TEAM.test(half(s)) && !GROUP_ALONE.test(half(s));
+    return VS.test(title) || !parts.some((s) => NO_TEAM.test(half(s))) || parts.some(team) ? { sides: null, own: null, labels } : null;
   }
   if (!names.length) return null;
+  const atHyphen = (side, first) => names.some((n) => {
+    const s = fold(side);
+    if (!first) return s.startsWith(n) && !ALNUM.test(s.charAt(n.length));
+    const at = s.lastIndexOf(n);
+    return at >= 0 && !ALNUM.test(s.charAt(at - 1)) && TEAM_BEFORE_HYPHEN.test(s.slice(at + n.length));
+  });
+  // On the other side of the hyphen stands a name: a capital or a word in lower case that is not inflected
+  // ("ratiopharm ulm", not "BSC-eigenes Turnier"), and no word the club's own compound is made of
+  // ("Bonner SC-Hallenmasters", "Jugend-BSC Hallenturnier").
+  const opponent = (side) => (/^\p{Lu}/u.test(side) || !/^\p{Ll}*(?:e|es|er|en|em)(?![\p{L}\p{N}])/u.test(side)) && !COMPOUND_TAIL.test(fold(side));
+  let tried = 0;
   for (const m of parts[0].matchAll(BARE_HYPHEN)) {
+    if (++tried > MAX_HYPHENS) break;
     const found = decided([parts[0].slice(0, m.index), parts[0].slice(m.index + 1)]);
-    if (found) return found;
+    if (found && atHyphen(found.sides[found.own], found.own === 0) && opponent(found.sides[1 - found.own])) return found;
   }
   return null;
 }
@@ -220,8 +272,11 @@ function pairingSide(title, club) {
 export function homeGame(title, location, club, kind) {
   if (kind !== 'spiel') return null;
   const t = fold(title);
-  if (hasWordStart(t, 'auswarts') || hasWhole(t, 'away') || hasWhole(t, 'gast bei')) return false;
+  if (hasWordStart(t, 'auswarts') || hasWhole(t, 'away')) return false;
   if (hasWhole(t, 'heim') || hasWhole(t, 'home') || hasWordStart(t, 'heimspiel') || hasWordStart(t, 'heimturnier')) return true;
+  // "zu Gast bei(m) …": away (a home word before it wins: „Kita zu Gast beim Heimspiel") — unless the host named is the club itself ("Fortuna Köln zu Gast beim Bonner SC").
+  const host = /(?<![\p{L}\p{N}])gast beim? (.+)/u.exec(t)?.[1];
+  if (host) return [club?.name, ...(club?.aliases ?? [])].some((n) => n && hasWhole(host, fold(n)));
   const side = pairingSide(title, club);
   if (side !== null) return side;
   if (location) {
@@ -252,6 +307,9 @@ export function homeGame(title, location, club, kind) {
 }
 
 const LOCATION_NOISE = /^(deutschland|germany|nordrhein[- ]westfalen|nrw|stadtbezirk .+|regierungsbezirk .+)$/i;
+// Parts taken up at most. Five are kept; the rest is room for a postcode that joins its city or drops out. Each
+// part is compared with every one taken before it, so without an end a place of thousands of parts takes minutes.
+const LOCATION_PARTS = 20;
 
 // A place written in capitals throughout ("SPORTHALLE BEUEL-OST GESAMTSCHULE, BONN") is set in title case. Only
 // then (ß has no capital in such a feed): in mixed text a capital word is a name ("EWE ARENA"). A short word is a
@@ -287,6 +345,7 @@ export function tidyLocation(text) {
   const parts = whole.split(/\s*,\s*/).map((p) => cased(p.trim())).filter(Boolean);
   const out = [];
   for (const p of parts) {
+    if (out.length === LOCATION_PARTS) break;
     if (LOCATION_NOISE.test(p)) continue;
     // A part that another one already says, as whole words: "Bonn" after "53113 Bonn", not after "Bonner Talweg 5".
     if (out.some((q) => fold(q) === fold(p) || hasWhole(fold(q), fold(p)))) continue;
@@ -331,13 +390,15 @@ const NEVER_IN_COMPOUND = new Set(['marathon']);
 
 // Short stems that end a compound of their own sport ("Kinderschwimmen", "Sportklettern", "Kinderturnen").
 const ALSO_IN_COMPOUND = new Set(['schwimm', 'kletter', 'turnen', 'boulder']);
-// A run by any name ("Silvesterlauf", "Firmenlauf") — but for the words that only end in -lauf.
-const LAUF_END = /(?<!(?:ab|ver|auf|zu|ein|um|an|durch|probe|test|kreis|zeit|lebens|wasser|aus|vor|uber))lauf(?![\p{L}\p{N}])/;
+// A run by any name ("Silvesterlauf", "des Firmenlaufs") — but for the words that only end in -lauf; "Schaulaufen" is none.
+const LAUF_END = /(?<!(?:ab|ver|auf|zu|ein|um|an|durch|probe|test|kreis|zeit|lebens|wasser|aus|vor|uber))lauf(?:e?s)?(?![\p{L}\p{N}])/u;
 // Before the keywords are read: another sport written apart, and words that only look like one.
 const SPORT_PHRASES = [
   [/tisch[- ]tennis|table tennis/g, 'tischtennis'],
   [/walking football/g, 'gehfussball'],
-  [/boxenstopp|lauf(?:bahn|zeit|werk)/g, ' '],
+  [/boxenstopp|lauf(?:bahn|zeit|werk|zettel)/g, ' '],
+  // Skating, and table tennis' game round the table — as words of their own: a "Stadtrundlauf" and a "Preislauf" are runs.
+  [/(?<!\p{L})(?:eis(?:kunst|schnell)?|rund)lauf/gu, ' '],
 ];
 
 function sportsByKeywords(folded, keywords) {
@@ -357,12 +418,27 @@ export function clubByAlias(ctx, ...texts) {
 
 // A title that calls the date off ("Training fällt aus", "Cancelled!", "POSTPONED to 2027: …") marks it
 // cancelled; the page strikes it. "Postponed from …" is the new date, which takes place.
-// The split verb takes up to five words between its halves ("fällt wegen Hallensperrung aus"), none of them "nicht".
-const CALLED_OFF = new RegExp('(?<![\\p{L}\\p{N}])(?:fallt\\s+(?:(?!nicht(?![\\p{L}\\p{N}]))[^\\s.!?]+\\s+){0,5}aus|entfallt|abgesagt|ausgefallen'
-  + '|kein training|cancell?ed|postponed(?!\\W*from))(?![\\p{L}\\p{N}])|ausfall(?![\\p{L}\\p{N}])', 'u');
+// The split verb takes up to five words between its halves ("fällt wegen Hallensperrung aus"), none of them "nicht"
+// and none ending a sentence — a date (also a span of days, "24.-26.12.", or one without its last dot), a day's
+// number, a weekday or a month cut short keeps its dot ("fällt am 24.12. aus", "am Mo., 3. Mai", "am 24. Dez.").
+const DOTTED = '(?:\\d{1,2}\\.(?:[-–/]\\d{1,2}\\.)?(?:\\d{1,2}(?:\\.(?:\\d{4}|\\d{2})?)?)?'
+  + '|(?:mo|di|mi|do|fr|sa|so|wg|jan|feb|mar|apr|jun|jul|aug|sept?|okt|nov|dez)\\.),?';
+const CALLED_OFF = new RegExp(`(?<![\\p{L}\\p{N}])(?:fallt\\s+(?:(?!nicht(?![\\p{L}\\p{N}]))(?:[^\\s.!?]+|${DOTTED})\\s+){0,5}aus|entfallt|abgesagt|ausgefallen`
+  + '|kein (?:spiel-\\s?und\\s+)?training(?:sbetrieb|s-\\s?und\\s+\\p{L}*betrieb)?|cancell?ed|postponed(?!\\W*from))(?![\\p{L}\\p{N}])|ausfall(?![\\p{L}\\p{N}])', 'u');
 // … unless that very phrase says the opposite or looks back ("entfällt nicht", "ursprünglich abgesagt").
 const NOT_CALLED_OFF = /\b(?:entfallt nicht|nicht abgesagt|ursprunglich abgesagt|(?:not|nicht) (?:cancell?ed|postponed))\b/g;
-const calledOff = (t) => CALLED_OFF.test(t.replace(NOT_CALLED_OFF, ' '));
+// The noun stands for the date only at the title's start or end ("ABSAGE Heimspiel", "Absage: Training", "Training
+// (Absage)"); elsewhere, and before a word that asks for one, it is the answer a club wants ("Zu- oder Absage bis
+// Mittwoch", "Absage bitte per Mail") — as it is where the word right after it asks ("Absage der Teilnahme bitte
+// an …", "Absage möglich bis 1.12.: Turnier") or the noun starts a compound ("Absage-Frist beachten"). Further on
+// such a word belongs to the date called off ("Absage Training bis Ende Januar", "… – Teilnahme nicht möglich").
+const ABSAGE_ASKS = '(?:bitte|bis(?!\\s+auf\\s+weiteres)|moglich|(?:der\\s+)?teilnahme|frist|spatestens|rechtzeitig|erbeten|erforderlich)(?![\\p{L}\\p{N}])';
+const ABSAGE = new RegExp('^[^\\p{L}\\p{N}]*absage(?:\\s*(?:[:!–]|-(?!\\p{L})|$)'
+  + `|\\s+(?!(?:an|per|bei|oder|und|nur|unter|via|bzw)(?![\\p{L}\\p{N}]))(?!${ABSAGE_ASKS}))|(?:[-–:]\\s*|\\()absage!*\\)?\\s*$`, 'u');
+const calledOff = (t) => {
+  const text = t.replace(NOT_CALLED_OFF, ' ');
+  return CALLED_OFF.test(text) || ABSAGE.test(text);
+};
 
 /** Whether a title calls its date off. */
 export function titleCancels(title) {
@@ -435,16 +511,21 @@ const MAX_LIST = 6;
 // with a J the number may be missing ("wJB"). A bare "mA" is no code ("Vitamin mA"): every team of the one
 // handball schedule read (2026-11-30, 361 dates) carries its number.
 const TEAM_CODE = new RegExp(`${WORD_START}(?:([mwg])([A-G])(\\d)|([mw])J([A-G])(\\d?))${NOT_WORD}`, 'gu');
-// "(6-10 Jahre)": the ages themselves; a child of 10 plays under 11.
-const YEARS = /(?<![\p{L}\p{N}])(\d{1,2})\s?(?:[-–]|bis)\s?(\d{1,2})\s+Jahre/gu;
+// "(6-10 Jahre)": the ages themselves; a child of 10 plays under 11. Years in the club are none ("10-15 Jahre Mitgliedschaft").
+const YEARS = /(?<![\p{L}\p{N}])(\d{1,2})\s?(?:[-–]|bis)\s?(\d{1,2})\s+Jahren?(?!\p{L})(?!\s+(?:[\p{L}-]*[Mm]itglied|Vereins|im\s+Verein|Zugehörigkeit|Treue))/gu;
 // Handball's youngest, up to 8 years: the F-Jugend's band.
 const MINIS = new RegExp(`${WORD_START}Minis${NOT_WORD}`, 'u');
 // Youth by a word alone. "Jugendliche" in a title is a topic ("Gesundheit von Kindern und Jugendlichen"), as is
 // the dative "Kindern"; the compounds left out are about adults or things (a Jugendherberge is a place, a
-// Jugendleiter grown up, Kinderbetreuung a service at an adults' date).
-const YOUTH_ANYWHERE = /jugend(?!lich|herberge|stil|trainer|leiter|wart|schutz|arbeit|heim|ausschuss|versammlung|vorstand|kraft)|nachwuchs(?!trainer)/;
+// Jugendleiter grown up, Kinderbetreuung a service at an adults' date, the Kinderkrebshilfe the cause of a
+// charity run, a Jugendzentrum where the dance takes place).
+const JUGEND_THING = 'lich|herberge|stil|trainer|leiter|wart|schutz|arbeit|heim|ausschuss|versammlung|vorstand|kraft|zentrum|haus|amt|hilfe|hospiz|krebs|klinik|dorf';
+const YOUTH_ANYWHERE = new RegExp(`jugend(?!${JUGEND_THING})|nachwuchs(?!trainer)`);
 const YOUTH_WHOLE = ['kids', 'madchen', 'knaben', 'youth'];
-const KINDER = /(?<![\p{L}\p{N}])kinder(?!n(?![\p{L}\p{N}])|schutz|betreuung|schminken|garten)/u;
+// "Kinder- und Jugendhospiz" is one word written in two: its first half says what the second does ("Kinder- und
+// Jugendliche" are both: youth).
+const KINDER = new RegExp(`(?<![\\p{L}\\p{N}])kinder(?!n(?![\\p{L}\\p{N}])|schutz|betreuung|schminken|garten|krebs|hospiz|hilf|heim|dorf|haus|klinik`
+  + `|-\\s?und\\s+jugend(?:${JUGEND_THING.replace('lich|', '')}))`, 'u');
 // With its umlaut, from the title as written: folded, "Prof. Schuler" would be a pupil.
 const SCHUELER = /(?<![\p{L}\p{N}])schüler/iu;
 // The boys' team, with its capital: "die jungen Wilden" are grown up.
@@ -520,8 +601,6 @@ function readAges(text, bare) {
 export function teamCodes(title) {
   return [...String(title).matchAll(TEAM_CODE)].map((m) => ({ sex: m[1] ?? m[4], letter: m[2] ?? m[5], number: m[3] ?? m[6] }));
 }
-
-const BRACKETS = /\([^()]*\)/g;
 
 /**
  * The youth age classes of a date (site/kinds.js AGES, oldest first), [] for
@@ -620,7 +699,9 @@ export function normalizeEvent(raw, { owner, kind: ownerKind, source, ctx, windo
   sports = uniqueInOrder(sports.filter((s) => ctx.sportIds.has(s)), ctx.order);
   if (!sports.length) sports = ['sonstiges'];
 
-  let description = clip(String(raw.description ?? '').replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim(), MAX_DESCRIPTION) || null;
+  // The blanks before a line end, looked for at the start of a run only: from every blank of it, a long run
+  // without a line end is walked once per blank.
+  let description = clip(String(raw.description ?? '').replace(/(?<![ \t])[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim(), MAX_DESCRIPTION) || null;
   const linkOf = (value) => {
     const u = safeHttpUrl(value);
     return u && u.length <= MAX_URL ? u : null;

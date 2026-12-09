@@ -110,6 +110,20 @@ test('a hostile page gets a diagnosis: unclosed tags by the thousand, a broken e
   assert.match(odd.diagnosis, /could not read/);
 });
 
+test('JSON-LD: a list of types is read up to its end, an unclosed one by the thousand only once', async () => {
+  const page = (json) => `<!doctype html><html><body><script type="application/ld+json">${json}</script></body></html>`;
+  const detect = async (json) => detectSource('https://l.example/', { net: fakeNet({ 'https://l.example/': page(json) }) });
+  assert.equal((await detect('{"@context":"https://schema.org","@type":[\n    "Thing",\n    "SportsEvent"\n  ],"name":"x"}')).type, 'jsonld');
+  assert.equal((await detect('{"@type":["https://schema.org/Thing","https://schema.org/Event"]}')).type, 'jsonld');
+  assert.equal((await detect('{"@type":["Organization","SportsClub"],"name":"Eventverein"}')).ok, false, 'a club is no event');
+  // The pattern walked back over every quote of the rest of the block, from every list: 10 000 of them took seconds.
+  const started = performance.now();
+  assert.equal((await detect('"@type":['.repeat(10_000))).ok, false);
+  assert.equal((await detect(`"@type":[${'"'.repeat(50_000)}`)).ok, false);
+  const ms = performance.now() - started;
+  assert.ok(ms < 1000, `${Math.round(ms)} ms`);
+});
+
 test('a non-WordPress page: linked iCal export, then JSON-LD, then RSS, else a diagnosis', async () => {
   const ics = fakeNet({ 'https://c.example/t': '<html><body><a href="webcal://c.example/a.ics">Abo</a><a href="/b.ics">B</a></body></html>' });
   const r = await detectSource('https://c.example/t', { net: ics });

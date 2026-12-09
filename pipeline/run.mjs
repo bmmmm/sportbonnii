@@ -14,7 +14,8 @@
 // Last-Modified is asked conditionally, and a 304 keeps its previous events
 // untouched. That reuse needs a previous state produced by the same build
 // ($BUILD_ID, the commit — set by the Pages workflow, unset locally and on a
-// manual full run) for the same window, and events.json holding the source's
+// manual full run) for the same window, read back as one run's three files
+// (meta.json's `state`, the hash of the other two), and events.json holding the source's
 // whole delivery (a dedup loser is read in full). A registry or code change
 // is a new build and refetches everything. Change detection itself (`changed`
 // in status.json) compares the published events with their previous version
@@ -28,10 +29,10 @@ import { fileURLToPath } from 'node:url';
 import { loadRegistry, REGISTRY_DIR, fallbackPath } from './registry.mjs';
 import { loadAdapter } from './adapters/index.mjs';
 import { createNet, NetError } from './net.mjs';
-import { buildContext, normalizeEvent, eventKind, homeGame, titleCancels, tidyTitle, excludedEvent, sourceTiming, ageOf } from './model.mjs';
+import { buildContext, normalizeEvent, eventId, eventKind, homeGame, titleCancels, tidyTitle, excludedEvent, sourceTiming, ageOf } from './model.mjs';
 import { sourceWarnings } from './health.mjs';
 import { mergeRun } from './merge.mjs';
-import { formatEventsJson, formatJson, checkEvent, knownEvent, EVENT_KEYS, OPTIONAL_KEYS, eventKeys, STATES } from './contract.mjs';
+import { formatEventsJson, formatJson, checkEvent, knownEvent, EVENT_KEYS, OPTIONAL_KEYS, eventKeys, STATES, stateHash } from './contract.mjs';
 import { addMonths, berlinDate } from './tz.mjs';
 import { serializeFeed } from '../site/ics.js';
 import { feedVariants, feedEvents, feedFile, feedName } from '../site/state.js';
@@ -130,13 +131,19 @@ export function acceptPrevious(eventsDoc, statusDoc, metaDoc = null, clubsById =
  * is final at once.
  */
 async function readPrevious({ outDir, previousStateUrl, fetchImpl, log, clubsById, sleep }) {
-  const parse = async (name) => JSON.parse(await readFile(join(outDir, name), 'utf8'));
+  const text = (name) => readFile(join(outDir, name), 'utf8');
+  // meta.json counts only with the two files it was written with: its build is what allows conditional requests.
+  const ofOneRun = (evText, stText, metaText) => {
+    let meta = null;
+    try { meta = metaText === null ? null : JSON.parse(metaText); } catch { /* an unreadable meta.json is none */ }
+    if (!meta || meta.state === stateHash(evText, stText)) return meta;
+    if (typeof meta.state === 'string') log('previous state: events.json, status.json and meta.json are not of one run — read as another build\'s (no conditional requests)');
+    return null;
+  };
   let failure = null;
   try {
-    const ev = await parse('events.json');
-    const st = await parse('status.json');
-    const meta = await parse('meta.json').catch(() => null);
-    const ok = acceptPrevious(ev, st, meta, clubsById);
+    const [evText, stText, metaText] = [await text('events.json'), await text('status.json'), await text('meta.json').catch(() => null)];
+    const ok = acceptPrevious(JSON.parse(evText), JSON.parse(stText), ofOneRun(evText, stText, metaText), clubsById);
     if (ok) return { previous: { ...ok, from: 'local' }, failure: null };
     log(`previous state in ${outDir} failed the shape check — ignored`);
     failure = { what: 'the local one failed the shape check' };
@@ -148,13 +155,14 @@ async function readPrevious({ outDir, previousStateUrl, fetchImpl, log, clubsByI
   const get = async (name) => {
     const r = await fetchImpl(new URL(name, base), { signal: AbortSignal.timeout(20_000) });
     if (!r.ok) throw Object.assign(new Error(`HTTP ${r.status} for ${name}`), { status: r.status });
-    return r.json();
+    return r.text();
   };
   let last;
   for (let attempt = 1; attempt <= PREVIOUS_ATTEMPTS; attempt++) {
     if (attempt > 1) await sleep(PREVIOUS_PAUSE_MS);
     try {
-      const ok = acceptPrevious(await get('events.json'), await get('status.json'), await get('meta.json').catch(() => null), clubsById);
+      const [evText, stText, metaText] = [await get('events.json'), await get('status.json'), await get('meta.json').catch(() => null)];
+      const ok = acceptPrevious(JSON.parse(evText), JSON.parse(stText), ofOneRun(evText, stText, metaText), clubsById);
       if (ok) return { previous: { ...ok, from: base }, failure: null };
       log(`previous state at ${base} failed the shape check — ignored`);
       return { previous: null, failure: { what: 'the published one failed the shape check' } };
@@ -358,10 +366,13 @@ export async function run(opts = {}) {
 
 /**
  * An adapter result → unique events.json entries plus warnings. One broken
- * item costs that item, never the source or the run.
+ * item costs that item, never the source or the run. Two dates under one id
+ * (a feed that gives one UID to several events) are both kept: the earliest
+ * keeps the id — the one it has when it comes alone —, each later one gets
+ * an id made from that id and its own start, whatever the order of delivery.
  */
 export function normalizeAll(result, opts) {
-  const seen = new Set();
+  const byId = new Map(); // id → the dates normalised under it
   const events = [];
   const warnings = [...(result.warnings ?? [])];
   for (const raw of result.events) {
@@ -372,11 +383,34 @@ export function normalizeAll(result, opts) {
       warnings.push(`skipped an event (${String(raw?.uid ?? '?').slice(0, 60)}): ${err.message}`);
       continue;
     }
-    if (!e || seen.has(e.id)) continue;
-    seen.add(e.id);
+    if (!e) continue;
+    const group = byId.get(e.id) ?? byId.set(e.id, []).get(e.id);
+    // The same date twice is a repetition.
+    if (group.some((g) => g.start === e.start && g.title === e.title)) continue;
+    group.push(e);
     events.push(e);
   }
-  return { events, warnings };
+  const taken = new Set(byId.keys());
+  const lost = new Set();
+  let shared = 0;
+  for (const group of byId.values()) {
+    if (group.length === 1) continue;
+    const [, ...later] = group.sort((a, b) => (a.start < b.start ? -1 : a.start > b.start ? 1 : a.title < b.title ? -1 : 1));
+    for (const e of later) {
+      const id = eventId(e.source, e.id, e.start);
+      // Two of them at one start: the start tells them apart no more.
+      if (taken.has(id)) lost.add(e);
+      else {
+        taken.add(id);
+        e.id = id;
+        shared++;
+      }
+    }
+  }
+  const needsUid = 'a feed without lasting UIDs needs `uid` in the registry';
+  if (shared) warnings.push(`${shared} date${shared === 1 ? ' shares' : 's share'} the UID of an earlier date: each is kept under an id made from that UID and its start — ${needsUid}`);
+  if (lost.size) warnings.push(`${lost.size} date${lost.size === 1 ? ' left out: it has' : 's left out: each has'} the UID and the start of another date — ${needsUid}`);
+  return { events: lost.size ? events.filter((e) => !lost.has(e)) : events, warnings };
 }
 
 /** Registry copy for the page: notes stripped. */
@@ -390,9 +424,11 @@ async function writeOutputs({ outDir, registry, window, events, status, now, bui
   await mkdir(icsDir, { recursive: true });
   await Promise.all((await readdir(icsDir)).filter((f) => f.endsWith('.ics')).map((f) => rm(join(icsDir, f))));
   const enabled = Object.values(status).filter((s) => s.state !== 'disabled');
+  const eventsText = formatEventsJson({ window, events });
+  const statusText = formatJson(status);
   const files = {
-    'events.json': formatEventsJson({ window, events }),
-    'status.json': formatJson(status),
+    'events.json': eventsText,
+    'status.json': statusText,
     'clubs.json': formatJson(publicRegistry(registry)),
     'sports.json': formatJson({ sports: registry.sports }),
     'meta.json': formatJson({
@@ -400,6 +436,7 @@ async function writeOutputs({ outDir, registry, window, events, status, now, bui
       sourcesOk: enabled.filter((s) => s.state === 'ok' || s.state === 'partial').length,
       sourcesTotal: enabled.length,
       ...(build ? { build } : {}),
+      state: stateHash(eventsText, statusText),
       ...(health.length ? { warnings: health } : {}),
     }),
   };

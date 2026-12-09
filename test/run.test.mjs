@@ -13,7 +13,7 @@ import { firstPageUrl } from '../pipeline/adapters/tec.mjs';
 import { loadRegistry } from '../pipeline/registry.mjs';
 import { buildContext } from '../pipeline/model.mjs';
 import { canonicalJson } from '../pipeline/registry.mjs';
-import { checkSiteData, checkEvent, knownEvent } from '../pipeline/contract.mjs';
+import { checkSiteData, checkEvent, knownEvent, stateHash } from '../pipeline/contract.mjs';
 import { feedVariants, feedOffered, feedEvents, feedFile } from '../site/state.js';
 
 const fixture = (p) => readFile(new URL(`./fixtures/${p}`, import.meta.url), 'utf8');
@@ -79,7 +79,7 @@ test('a run writes contract-conform data and every feed', async () => {
   assert.equal((files['ics/verein-off-test.ics'].match(/BEGIN:VEVENT/g) || []).length, 0);
   assert.match(res.summary, /\| rc-test\/kalender \| ok \| \d+ \| new \|/);
   assert.equal(JSON.parse(files['meta.json']).checkedAt, NOW.toISOString());
-  assert.deepEqual(JSON.parse(files['meta.json']), { checkedAt: NOW.toISOString(), sourcesOk: 2, sourcesTotal: 2 });
+  assert.deepEqual(JSON.parse(files['meta.json']), { checkedAt: NOW.toISOString(), sourcesOk: 2, sourcesTotal: 2, state: stateHash(files['events.json'], files['status.json']) });
 });
 
 test('a run writes every feed of the set: a variant without a date is an empty calendar, not a missing file', async () => {
@@ -156,6 +156,9 @@ test('a failing source\'s kept events follow today\'s rules, unless the same bui
     const doc = JSON.parse(await readFile(join(out, 'events.json'), 'utf8'));
     for (const e of doc.events) if (e.source === 'rc-test/kalender' && e.kind === 'training') Object.assign(e, { kind: 'spiel', home: true });
     await writeFile(join(out, 'events.json'), JSON.stringify(doc));
+    // meta.json vouches for the two files it was written with: the older rule set's run wrote this one too.
+    const meta = JSON.parse(await readFile(join(out, 'meta.json'), 'utf8'));
+    await writeFile(join(out, 'meta.json'), JSON.stringify({ ...meta, state: stateHash(JSON.stringify(doc), await readFile(join(out, 'status.json'), 'utf8')) }));
     const second = await run({ ...opts(out, reg, servingFetch(broken)), build: next, now: new Date('2026-10-15T10:00:00Z') });
     assert.equal(second.status['rc-test/kalender'].state, 'error');
     assert.ok(kinds(first.events).includes('training'), 'the fixture has trainings');
@@ -257,6 +260,9 @@ test('a kept title with feed furniture comes out tidy under another build, and t
     const doc = JSON.parse(await readFile(join(out, 'events.json'), 'utf8'));
     for (const e of doc.events) if (e.source === 'rc-test/kalender') e.title = `⚽️ ${e.title}`;
     await writeFile(join(out, 'events.json'), JSON.stringify(doc));
+    // meta.json vouches for the two files it was written with: the older rule set's run wrote this one too.
+    const meta = JSON.parse(await readFile(join(out, 'meta.json'), 'utf8'));
+    await writeFile(join(out, 'meta.json'), JSON.stringify({ ...meta, state: stateHash(JSON.stringify(doc), await readFile(join(out, 'status.json'), 'utf8')) }));
   };
   await untidy();
   const answered = await run({ ...opts(out, reg, servingFetch(good)), build: 'def456', now: new Date('2026-10-15T10:00:00Z') });
@@ -348,6 +354,34 @@ test('normalizeAll: an item that throws is skipped with a warning, duplicates co
   assert.deepEqual(r.events.map((e) => e.title), ['Training']);
   assert.equal(r.warnings[0], 'w0');
   assert.match(r.warnings[1], /skipped an event \(b\)/);
+  assert.equal(r.warnings.length, 2, 'the same date twice is no news');
+});
+
+test('normalizeAll: two dates under one UID are both kept — the earliest under the id it had, the others under one of their own', async () => {
+  const registry = await loadRegistry();
+  const owner = registry.clubs.find((c) => c.id === 'bsv-roleber');
+  const opts = { owner, kind: 'club', source: owner.sources[0], ctx: buildContext(registry), window: { from: '2026-09-01', to: '2027-11-01' } };
+  const at = (day, title, uid = 'x') => ({ uid, recurrenceId: '', title, allDay: false, startMs: Date.parse(`2026-10-${day}T17:00:00Z`), endMs: null, tags: [] });
+  const alone = normalizeAll({ events: [at(20, 'Turnier A')] }, opts).events[0].id;
+  // A feed without UIDs, or one that gives the same to every event.
+  const feed = [at(20, 'Turnier A'), at(27, 'Turnier B'), at(28, 'Turnier C'), at(20, 'Turnier A'), at(21, 'Training', 'other')];
+  const r = normalizeAll({ events: feed }, opts);
+  assert.deepEqual(r.events.map((e) => e.title), ['Turnier A', 'Turnier B', 'Turnier C', 'Training'], 'the same date twice is still one');
+  const id = Object.fromEntries(r.events.map((e) => [e.title, e.id]));
+  assert.equal(id['Turnier A'], alone, 'the first keeps the id it has without the others');
+  assert.equal(new Set(Object.values(id)).size, 4);
+  assert.equal(id.Training, normalizeAll({ events: [at(21, 'Training', 'other')] }, opts).events[0].id, 'no other id moves');
+  assert.deepEqual(r.warnings, ['2 dates share the UID of an earlier date: each is kept under an id made from that UID and its start — a feed without lasting UIDs needs `uid` in the registry']);
+  // The ids do not depend on the order of delivery, nor on what else the feed holds.
+  const again = normalizeAll({ events: [at(28, 'Turnier C'), at(27, 'Turnier B'), at(20, 'Turnier A')] }, opts);
+  assert.deepEqual(Object.fromEntries(again.events.map((e) => [e.title, e.id])), { 'Turnier C': id['Turnier C'], 'Turnier B': id['Turnier B'], 'Turnier A': alone });
+  assert.equal(normalizeAll({ events: [at(20, 'Turnier A'), at(28, 'Turnier C')] }, opts).events[1].id, id['Turnier C']);
+  // Two more at one start cannot be told apart by it: the one left over is lost, and the warning says so.
+  const same = normalizeAll({ events: [at(20, 'Turnier A'), at(27, 'Turnier B'), at(27, 'Turnier D')] }, opts);
+  assert.deepEqual(same.events.map((e) => e.title), ['Turnier A', 'Turnier B']);
+  assert.match(same.warnings.join('\n'), /1 date left out: it has the UID and the start of another date/);
+  assert.deepEqual(normalizeAll({ events: [at(20, 'Turnier A', 'a'), at(27, 'Turnier B', 'b')] }, opts).warnings, []);
+  for (const e of r.events) assert.deepEqual(checkEvent(e), []);
 });
 
 test('a new build applies placeholder exclusions and unknown times even when a source fails', async () => {
@@ -500,6 +534,51 @@ test('validators from the live site (PREVIOUS_STATE_URL) are reused on the same 
   const other = await mkdtemp(join(tmpdir(), 'sb-live-other-'));
   await run({ ...opts(other, reg, conditionalFetch({ ...table, ...live }, log)), previousStateUrl: 'https://live.example/data/', build: 'def456', now: new Date('2026-10-15T10:00:00Z') });
   assert.deepEqual(conditional(), [], 'another build reads everything again');
+});
+
+test('a read-back whose three files are not of one run is no state to ask conditionally against', async () => {
+  // The Pages CDN keeps each file for ten minutes on its own: meta.json and status.json can be a run ahead of events.json.
+  const reg = await tempRegistry(REG);
+  const table = { 'https://rc.example/k.ics': await fixture('ical/edge-cases.ics'), 'https://other.example/z.ics': await fixture('ical/vtimezone.ics') };
+  const edited = { ...table, 'https://rc.example/k.ics': table['https://rc.example/k.ics'].replace('SUMMARY:', 'SUMMARY:Neu – ') };
+  const before = await mkdtemp(join(tmpdir(), 'sb-mixed-before-'));
+  const after = await mkdtemp(join(tmpdir(), 'sb-mixed-after-'));
+  const older = await run({ ...opts(before, reg, conditionalFetch(table)), build: 'abc123' });
+  const newer = await run({ ...opts(after, reg, conditionalFetch(edited)), build: 'abc123' });
+  const titles = (events) => events.filter((e) => e.source === 'rc-test/kalender').map((e) => e.title).sort();
+  assert.notDeepEqual(titles(newer.events), titles(older.events), 'the two runs differ');
+  const file = async (dir, name) => readFile(join(dir, name), 'utf8');
+  const conditional = (log) => log.filter((l) => l.headers['if-none-match']).map((l) => l.url);
+
+  for (const [label, from] of [
+    ['events.json a run behind', { 'events.json': before, 'status.json': after, 'meta.json': after }],
+    ['status.json a run behind', { 'events.json': after, 'status.json': before, 'meta.json': after }],
+    ['meta.json a run behind', { 'events.json': after, 'status.json': after, 'meta.json': before }],
+  ]) {
+    const live = {};
+    for (const [name, dir] of Object.entries(from)) live[`https://live.example/data/${name}`] = await file(dir, name);
+    const log = [];
+    const lines = [];
+    const out = await mkdtemp(join(tmpdir(), 'sb-mixed-'));
+    const res = await run({ ...opts(out, reg, conditionalFetch({ ...edited, ...live }, log)), previousStateUrl: 'https://live.example/data/', build: 'abc123', now: new Date('2026-10-15T10:00:00Z'), log: (l) => lines.push(l) });
+    assert.deepEqual(conditional(log), [], label);
+    assert.deepEqual(titles(res.events), titles(newer.events), `${label}: the source's dates of today are published`);
+    assert.ok(lines.some((l) => /previous state: events\.json, status\.json and meta\.json are not of one run/.test(l)), label);
+  }
+
+  // All three of one run: asked conditionally, as before.
+  const live = {};
+  for (const name of ['events.json', 'status.json', 'meta.json']) live[`https://live.example/data/${name}`] = await file(after, name);
+  const log = [];
+  await run({ ...opts(await mkdtemp(join(tmpdir(), 'sb-mixed-')), reg, conditionalFetch({ ...edited, ...live }, log)), previousStateUrl: 'https://live.example/data/', build: 'abc123', now: new Date('2026-10-15T10:00:00Z') });
+  assert.deepEqual(conditional(log), ['https://rc.example/k.ics']);
+
+  // meta.json names the hash of the two files it was written with, and the contract holds it to them.
+  const texts = {};
+  for (const name of ['events.json', 'status.json', 'clubs.json', 'sports.json', 'meta.json']) texts[name] = await file(after, name);
+  assert.match(JSON.parse(texts['meta.json']).state, /^[0-9a-f]{64}$/);
+  assert.deepEqual(checkSiteData(texts), []);
+  assert.deepEqual(checkSiteData({ ...texts, 'events.json': await file(before, 'events.json') }), ['meta.json: state is not the hash of events.json and status.json']);
 });
 
 test('a multi-request adapter is never asked conditionally', async () => {

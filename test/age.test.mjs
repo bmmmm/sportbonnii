@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { ageOf, underAge, normalizeEvent, buildContext } from '../pipeline/model.mjs';
+import { ageOf, homeGame, underAge, normalizeEvent, buildContext } from '../pipeline/model.mjs';
 import { refreshEvent, acceptPrevious } from '../pipeline/run.mjs';
 import { dedupe } from '../pipeline/merge.mjs';
 import { checkEvent, eventKeys, formatEventsJson, EVENT_KEYS } from '../pipeline/contract.mjs';
@@ -218,6 +218,29 @@ test('ageOf: adults, general dates and look-alikes carry none — click-TT\'s E 
   assert.deepEqual(ageOf('SSF Bonn V vs TTC BW Alfter III (E3BK)'), [], 'the click-TT E');
 });
 
+test('ageOf: a house, a charity or an office named after children or youth is no youth date', () => {
+  for (const t of ['Spendenlauf für die Kinderkrebshilfe', 'Benefizturnier zugunsten des Kinderhospizes', 'Tanzabend im Jugendzentrum',
+    'Turnier im Jugendhaus', 'Spende ans Kinderheim', 'Benefizspiel für das Kinderdorf', 'Lauf für das Kinderhilfswerk', 'Termin beim Jugendamt',
+    'Sommerfest der Kinderklinik', 'Vortrag der Jugendhilfe', 'Spendenlauf für das Kinder- und Jugendhospiz', 'Vortrag Kinder- und Jugendhilfe',
+    'Tanzabend im Kinder- und Jugendhaus', 'Turnier im Kinder- und Jugendzentrum', 'Benefizlauf Jugendhospiz Bonn', 'Spende an die Kinder- und Jugendklinik',
+    'Turnier im CJD Jugenddorf']) assert.deepEqual(ageOf(t), [], t);
+  // … and the words beside them still are
+  for (const t of ['Kinderturnen', 'Kinderhandball', 'Kinder-Weihnachtsfeier', 'Kinderklettern', 'Kinderschwimmen', 'Jugendtraining',
+    'Jugendfeuerwehr-Lauf', 'Jugendzeltlager', 'Jugend-Hallenturnier', 'Jugendabteilung', 'Kinder- und Jugendturnier', 'Kinder- und Jugendtraining',
+    'Schwimmkurs für Kinder- und Jugendliche',
+    'Kinder-Turnier']) assert.deepEqual(ageOf(t), ['nachwuchs'], t);
+});
+
+test('ageOf: years of membership are no ages', () => {
+  for (const t of ['Ehrung für 10-15 Jahre Mitgliedschaft', 'Jubilarehrung (10 bis 15 Jahre Mitgliedschaft)', 'Ehrung: 10-15 Jahre Vereinszugehörigkeit',
+    'Ehrung 10 – 15 Jahre im Verein', 'Ehrung der Mitglieder mit 10 bis 15 Jahren Mitgliedschaft', 'Ehrung für 10-15 Jahre BSC-Mitgliedschaft',
+    'Ehrung für 10-15 Jahre Clubmitgliedschaft']) assert.deepEqual(ageOf(t), [], t);
+  assert.deepEqual(ageOf('Turnen für Kinder von 6 bis 10 Jahren'), ['u11', 'u9', 'u7']);
+  assert.deepEqual(ageOf('Nikolausfeier für SSF Mitglieder (6-10 Jahre)'), ['u11', 'u9', 'u7']);
+  assert.deepEqual(ageOf('Kinderturnen für 3-6 Jahre'), ['u7']);
+  assert.deepEqual(ageOf('Feriencamp 8-12 Jahre, Mitglieder frei'), ['u13', 'u11', 'u9']);
+});
+
 test('ageOf: real titles keep their classes when the club is known', () => {
   for (const [id, title, want] of REAL) assert.deepEqual(ageOf(title, club(id)), want, `${id}: ${title}`);
 });
@@ -233,6 +256,13 @@ test('ageOf: in a pairing only the club\'s own side names its class, and a youth
   assert.deepEqual(ageOf('Bonner SC - FC Hennef 05 U17', bsc), []);
   assert.deepEqual(ageOf('FC Hennef 05 A-Jugend - Bonner SC', bsc), []);
   assert.deepEqual(ageOf('Bonner SC-SV Beuel 06 U15', bsc), [], 'a bare hyphen between two names parts them too');
+  // … but only at the club's name: a compound's hyphen makes no pairing, and the class before it is the club's.
+  assert.deepEqual(ageOf('U12-Turnier beim Bonner SC', bsc), ['u13']);
+  assert.deepEqual(ageOf('C-Jugend-Turnier des BSV Roleber', roleber), ['u15']);
+  assert.deepEqual(ageOf('Jugend-Hallenturnier des Bonner SC', bsc), ['nachwuchs']);
+  assert.deepEqual(ageOf('Bonner SC U15-SV Beuel 06', bsc), ['u15'], 'the club\'s own team before the hyphen');
+  assert.deepEqual(ageOf('BSC-Jugend beim Turnier in Köln', bsc), ['nachwuchs'], 'a compound with the club\'s name is no pairing');
+  assert.deepEqual(ageOf('BSC-Jugend 07 Bergheim', bsc), [], 'an opponent called „Jugend 07" is one');
   // What stands outside the pairing counts whoever comes first: a lead up to a colon, a label, a league code in brackets.
   assert.deepEqual(ageOf('U14w: BG Bonn 2 - Bonner SV Roleber', roleber), ['u15']);
   assert.deepEqual(ageOf('B-Junioren Kreisliga: BSV Roleber – SV Beuel 06', roleber), ['u17']);
@@ -244,6 +274,24 @@ test('ageOf: in a pairing only the club\'s own side names its class, and a youth
   assert.deepEqual(ageOf('Bonner SC U17 - Bonner SC U16', bsc), ['u17']);
   assert.deepEqual(ageOf('TuS Dransdorf - Jugend 07 Bergheim'), []);
   assert.deepEqual(ageOf('Jugendtraining', bsc), ['nachwuchs'], 'without a pairing the word counts');
+  // A spaced dash before a hall, a time, a group or a festivity parts no teams: the youth word counts …
+  for (const t of ['Jugendtraining - Halle 2', 'Kindertraining – 17:00 Uhr', 'Jugend - Weihnachtsfeier', 'Kinderturnen - Gruppe 1', 'Jugendtraining - fällt aus',
+    'Kids Camp - Herbstferien', 'Schwimmkurs für Kinder - Anfänger', 'Nachwuchs - Sichtungstag', 'Jugend – Sportplatz Roleber', 'Kinder - Sa 10 Uhr', 'Jugend - Hallenturnier',
+    'Jugend - Sporthalle Beuel-Ost', 'Mädchen – ab 18 Uhr', 'Jugend - Kreispokal']) {
+    assert.deepEqual(ageOf(t, bsc), ['nachwuchs'], t);
+    assert.deepEqual(ageOf(t), ['nachwuchs'], t);
+  }
+  // … and between two names it still does not, whatever a name holds.
+  for (const t of ['TuS Dransdorf - Jugend 07 Bergheim', 'Herren - Jugend 07 Bergheim', 'SC Westfalia Kinderhaus - Preußen Münster II', 'JSG Beuel - Kinderhaus Münster',
+    '1. Herren – Jugend 07 Bergheim (Kreispokal)', 'SV Halle - Jugend 07 Bergheim', 'TV Mülheim - Jugend 07 Bergheim', 'Jugend 07 Bergheim vs. Sportplatz-Elf', 'Jugend 07 Bergheim - Marienfeld',
+    'FC Hennef 05 - Jugend 07 Bergheim 2:1', 'Tura Oberdrees - Jugend 07 Bergheim', 'Jugend: SV Beuel 06 - Fortuna Köln']) {
+    assert.deepEqual(ageOf(t, bsc), [], t);
+    assert.deepEqual(ageOf(t), [], t);
+  }
+  // A label in one half parts no teams only when the other half is no team either: was youth, a label cancelled the pairing.
+  for (const t of ['TSV Bonn - Jugend 07 Bergheim, 3. Spieltag', 'Jugend 07 Bergheim - SV Ennert Hallenturnier', 'SV Halle 2 - Jugend Eintracht']) {
+    assert.deepEqual(ageOf(t), [], t);
+  }
 });
 
 test('ageOf: the title alone decides — a tag names no class', () => {
@@ -258,6 +306,9 @@ test('ageOf: a long hostile title costs no more than a short one', () => {
   const start = performance.now();
   for (const p of pieces) ageOf(p.repeat(Math.ceil(200 / p.length)).slice(0, 200), { name: 'Bonner SC', aliases: ['BSC'] });
   for (const p of pieces) ageOf(p.repeat(20000));
+  // … with the club too: only the first hyphens of a title are tried as the one between two names.
+  ageOf('ab-'.repeat(20000), { name: 'Bonner SC', aliases: ['BSC'] });
+  assert.equal(homeGame(`${'Hallen-'.repeat(20)}Bonner SC-SV Beuel 06`, null, { name: 'Bonner SC' }, 'spiel'), null, 'past the hyphens that are tried');
   assert.ok(performance.now() - start < 2000, `${Math.round(performance.now() - start)} ms`);
 });
 

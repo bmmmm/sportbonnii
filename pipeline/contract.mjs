@@ -2,6 +2,7 @@
 // site/data/*.json and a checker for it. The pipeline writes through the
 // formatters below; the tests, the web-smoke gate and the committed
 // snapshot test/fixtures/site-data/ are all judged by checkSiteData.
+import { createHash } from 'node:crypto';
 import { instantOf, addDays } from './tz.mjs';
 import { KIND_IDS, VENUE_USES, AGE_IDS } from '../site/kinds.js';
 import { MAX_VENUES, VENUE_BOUNDS, OSM_REF, VENUE_FIELDS } from './registry.mjs';
@@ -146,6 +147,14 @@ export function checkVenues(venues, at) {
 }
 
 /**
+ * meta.json's `state`: the hash of the events.json and status.json written with it. A reader that got the
+ * three files from different runs (the Pages CDN keeps each for ten minutes on its own) sees it by this.
+ */
+export function stateHash(eventsText, statusText) {
+  return createHash('sha256').update(eventsText).update('\n').update(statusText).digest('hex');
+}
+
+/**
  * Every contract violation in a site/data/ snapshot. `texts` holds the raw
  * file contents keyed by name (events.json, status.json, clubs.json,
  * sports.json, meta.json); the text form is part of the contract.
@@ -205,6 +214,7 @@ export function checkSiteData(texts) {
   if (typeof meta.checkedAt !== 'string' || Number.isNaN(Date.parse(meta.checkedAt)) || !meta.checkedAt.endsWith('Z')) errs.push('meta.json: checkedAt must be a UTC ISO timestamp');
   if (!Number.isInteger(meta.sourcesOk) || !Number.isInteger(meta.sourcesTotal) || meta.sourcesOk > meta.sourcesTotal) errs.push('meta.json: sourcesOk ≤ sourcesTotal, both integers');
   if ('build' in meta && (typeof meta.build !== 'string' || !/^[A-Za-z0-9._-]{1,64}$/.test(meta.build))) errs.push('meta.json: build must be a short identifier (the commit that produced the data)');
+  if ('state' in meta && meta.state !== stateHash(texts['events.json'], texts['status.json'])) errs.push('meta.json: state is not the hash of events.json and status.json');
   if ('warnings' in meta) {
     if (!Array.isArray(meta.warnings)) errs.push('meta.json: warnings must be a list');
     else for (const w of meta.warnings) {

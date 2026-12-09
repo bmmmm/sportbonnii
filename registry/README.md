@@ -71,8 +71,9 @@ be among its aliases.
 
 It also refuses
 
-- a name or alias that mixes Latin letters with Cyrillic or Greek ones (it
-  reads like a listed club and compares as another);
+- a name or alias that mixes Latin letters with those of another script, or
+  holds fullwidth letters, ligatures or other compatibility forms — one that
+  composed is not its NFKC form (it reads like a listed club and compares as another);
 - an alias of fewer than three letters or digits (a platform date is given
   to the club whose alias its title contains);
 - the same source `url` twice, in one club or in two;

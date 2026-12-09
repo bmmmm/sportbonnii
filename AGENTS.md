@@ -34,7 +34,8 @@ store index — run installs unsandboxed.
 - `pipeline/registry.mjs` — `readRegistry`, validator, canonical form,
   department guard (`nameKey`, `sameSite`, `departmentConflict`), `--fmt`
   (zero dependencies: the intake bot skips `pnpm install`). Also refused: a
-  name or alias mixing Latin with Cyrillic or Greek letters (`mixedScript`),
+  name or alias mixing Latin with letters of any other script (`mixedScript`)
+  or holding fullwidth and other compatibility forms (composed, not its NFKC form),
   an alias under three letters, one source URL twice, a `tagMap` sport the
   club does not have, an `include` text in the `=` form.
 - `pipeline/overview.mjs` → `docs/vereine.md` — the generated club overview;
@@ -49,7 +50,9 @@ store index — run installs unsandboxed.
   carries `etag`/`lastModified`; `get(url, { ifNoneMatch, ifModifiedSince })`
   is conditional and resolves to `{ notModified: true }` on 304. A 429's
   error names the server's limit policy (`limitNote`: no remaining quota, no
-  wait, no partition key — the text is the same on every run).
+  wait, no partition key — the text is the same on every run). A UTF-8
+  character that a feed's line fold cut in two is joined before decoding
+  (`joinSplitCharacters`).
 - `pipeline/text.mjs` — entities, `htmlToText`, and the one way foreign markup
   is read: `tagsOf` / `elementsOf` / `stripTags`, each one pass over the text.
   No pattern may span a page or a description (`<meta[^>]+…` is quadratic on
@@ -71,7 +74,8 @@ store index — run installs unsandboxed.
   (click-TT / nuLiga, `…/clubMeetings?club=<id>`): the search form as a GET
   with the window as von/bis, every team in one table whose columns are
   found by their headings (a cup match adds one); the title is
-  „Heim vs Gast (Liga)", the uid start + title, a match lasts `MATCH_MS`. A
+  „Heim vs Gast (Liga)", the uid start + title, a match lasts `MATCH_MS` (one without a time yet
+  is a date with `timeUnknown`). A
   home match takes its place from the club's page (a second request, only
   when there is one); an away match has none. An answer that is not the
   portal's page is an error naming what came instead: the page's title (one
@@ -99,8 +103,9 @@ store index — run installs unsandboxed.
   `MAX_URL` is dropped; a place in capitals throughout is set in title case,
   never with a guessed ß; a word of up to three letters is a code and stays
   unless `CAPS_SMALL`/`CAPS_SHORT` name it).
-  `eventKind`: training > celebration veto (also board and card games, a
-  Treff, a Besprechung) > spiel from title/tags (a compound like Heimspiel, or
+  `eventKind`: training (a Treff only with a sport before it, „Lauftreff",
+  „Rad-Treff"; a „Fantreff" is none) > celebration veto (also board and card
+  games, a Spiele-Treff, a Besprechung) > spiel from title/tags (a compound like Heimspiel, or
   a bare „Spiel" that is not „Spiel und Spaß" / „Spiel- und Sportfest"), else
   the source's `kind`, else veranstaltung.
   `ageOf(title, club)` (the optional `age`, youth classes oldest first):
@@ -127,17 +132,30 @@ store index — run installs unsandboxed.
   or a Lizenz; compounds about adults or things are no youth word
   (Jugendleiter, Jugendheim, Kinderbetreuung …). A pairing is read through
   `pairingOf`, which `homeGame` reads too: in one, a youth word alone never
-  counts (an opponent is called „Jugend 07", „Kinderhaus"), and where
+  counts (an opponent is called „Jugend 07", „Kinderhaus"; a spaced dash
+  that no side decides and that stands beside a hall, a time, a group or a
+  date of the club's own is no pairing — `NO_TEAM`: „Jugendtraining - Halle
+  2" is youth — unless another side is a team, neither such a half nor a
+  group alone: „TSV Bonn - Jugend 07 Bergheim, 3. Spieltag" is none), and where
   exactly one side names the club only that side counts, with what stands
   outside the pairing — a label, a lead up to a colon, a league code in
   brackets: „Telekom Baskets Bonn vs. FC Bayern München U19" is the adults'
-  game. So every caller passes the club (`normalizeEvent`, `refreshEvent`);
+  game. Without a spaced separator a bare hyphen parts two names only at the
+  club's name — before the hyphen with at most its team —, the other side a
+  name and no compound of the club's („Bonner SC U15-SV Beuel 06": u15;
+  „U12-Turnier beim Bonner SC" is no pairing, its class counts), among the
+  title's first `MAX_HYPHENS`. So every caller passes the club (`normalizeEvent`, `refreshEvent`);
   dedup reads the event's stored `age`.
   `status` cancelled also from an un-negated cancel word in the title
   (German — also the split verb „fällt … aus", ausgefallen, Ausfall, „kein
-  Training" —, or cancelled/canceled/postponed — not „postponed from"). `homeGame` (games only): the title's marker, then a pairing
+  Training(sbetrieb)", the noun „Absage" at the title's start or end, not where
+  the words after it ask for one, „Absage möglich bis …" —, or cancelled/canceled/postponed — not „postponed from"). `homeGame` (games only): the title's marker (auswärts / away, then
+  Heim / home, then „Gast bei(m) …": away — home when the host named is the
+  club itself, „Fortuna Köln zu Gast beim Bonner SC"), then a pairing
   „A - B" / „A vs. B" naming the club on one side (host first; a label before
-  or after it, „3. Spieltag - " or „ - Pokal", is no side), then the place
+  or after it, „3. Spieltag - " or „ - Pokal", is no side; nothing spaced: a
+  bare hyphen at the club's name, „Bonner SC-SV Beuel 06" — not the club's own
+  compound, „BTHV-Turnier in Köln", `COMPOUND_TAIL`), then the place
   (club venue via `venueIndex` or Bonn postcode home, other postcode away,
   the word Bonn home), then „… in <Ort>" (a Bonn Ortsteil home — a shared
   one like Gronau only when the club's venue or district names it —, another
@@ -157,7 +175,8 @@ store index — run installs unsandboxed.
   (`nachwuchs` fits any class: „Jugendtraining" and „Jugendtraining U14" are
   one date), and a handball code's first letter is the side, its digit the
   team (mC1 / wC1, mC1 / mC2) —, and two league schedules (sources of `kind` spiel) never merge
-  into each other.
+  into each other. Nor through a third date: a calendar entry that fits two
+  teams' dates takes the place of one.
   Three or more dates that come back under new ids with their start and
   title unchanged are a warning (`reissued`): the mark of a feed whose UIDs
   do not last.
@@ -176,7 +195,7 @@ store index — run installs unsandboxed.
   A previous state from another build (or none known) is classified again
   (`refreshEvent`, see Known limits), so kept events follow today's rules.
 - `pipeline/contract.mjs` — the exact text form of `site/data/*.json` and
-  `checkSiteData`, plus `knownEvent` for reading a previous state a later
+  `checkSiteData` (meta.json's `state` is held to the two files it names), plus `knownEvent` for reading a previous state a later
   build wrote (see Rollback); `pipeline/tz.mjs` — Berlin wall clock via Intl;
   `pipeline/detect.mjs` — detection ladder + CLI; a leading `webcal://` /
   `webcals://` is read and stored as `https://` (`webcalToHttps`, shared
@@ -196,7 +215,8 @@ store index — run installs unsandboxed.
   file alone and move only the day. `scripts/refresh-fallback.sh` is the
   scheduled form: fast-forward main from every remote, refresh, and when the
   registry changed (once a day: the day) test, commit and push; no force, no
-  merge.
+  merge, and no start from a main that holds a commit no remote has (the
+  push would publish it).
 - `site/` — shipped byte for byte: `index.html`, `404.html`, `style.css`,
   `app.js` (wiring), `data.js` (the only `fetch`), `state.js` (hash codec,
   filters, chip counts, the feed set and `subscription`, `alsoInBonn`, sole `history` writer; the search via `clipQuery` —
@@ -269,7 +289,12 @@ store index — run installs unsandboxed.
   not the run: `lastModified` is the server's validator echoed verbatim, and
   all three move only when the source does.
 - Only sources with news are re-read: a 304 is honoured only against a state
-  the same build produced for the same window, only for single-request
+  the same build produced for the same window — its three files of one run:
+  meta.json's `state` is the hash of the events.json and status.json written
+  with it (`stateHash`, contract.mjs), and a read-back that does not match
+  (the CDN keeps each file on its own, so two runs can mix) is read as
+  another build's: a full fetch, the kept events classified again. A build
+  from before `state` never reads it —, only for single-request
   adapters (`CONDITIONAL = true`: ical, gancio, jsonld, dav, amphicms — a 304 on TEC page 1
   or an RSS feed would hide changes behind it), and only when events.json
   holds the source's whole delivery (a dedup loser is read in full). A push
@@ -278,7 +303,12 @@ store index — run installs unsandboxed.
   ETags on 2026-11-30: bonn.jetzt and SSF Bonn's three floorball feeds);
   `changed` compares content, no server needed.
   Known limits: a server with volatile validators makes status.json move
-  with it, and `changed` also moves when our own normalisation changes
+  with it; `changed` is measured on what is published, so it also moves for
+  a source that delivered nothing new when one of its copies begins to win
+  its dedup contest (the club's own calendar drops the date, or fails past
+  the retention) — the copy is published for the first time, and
+  events.json holds no dedup loser to compare it with, only their number
+  (status `count`); and `changed` also moves when our own normalisation changes
   (title furniture, kind, home, age and cancellation excepted: `refreshEvent`
   tidies the title and re-derives the others on both sides — the title's kind only where it outranks the stored one, a
   cancellation only ever added, the age always replaced by the title's (a stored class the title does not give goes) —; a rule that lowers a kind or narrows
@@ -303,7 +333,13 @@ store index — run installs unsandboxed.
   issues new ones with every refresh of its cache → `link`; click-TT names
   none → `start-title`, with the title in the form mytischtennis gave it, so
   the ids outlived the change of source). Setting or changing `uid` moves the
-  source's ids once.
+  source's ids once. Two dates a feed delivers under one UID are both kept
+  (`normalizeAll`, with a warning): the earliest keeps the plain id, each
+  later one gets `sha256(source, id, start)` — no other id moves, the order
+  of delivery does not count. Known limits: such a later date gets a new id
+  when it is moved, or when the earliest leaves the window (the next one
+  takes the plain id); two of them at one start are one too many — the
+  second is left out, named in the warning.
 - Times in events.json are Europe/Berlin wall clock with offset; all-day
   events are dates with an exclusive end. The page slices strings and never
   does timezone maths — the browser gate runs it in New York to prove it
@@ -320,10 +356,14 @@ store index — run installs unsandboxed.
 - A TZID without VTIMEZONE, a Windows TZID or a floating time is Berlin wall
   clock, never UTC (ical.js would read it as UTC). A TZID Intl knows is
   converted with Intl whatever the feed's VTIMEZONE says; a VTIMEZONE without
-  an observance is taken out of the calendar. EXDATE and RECURRENCE-ID in UTC
-  are rewritten to the series' wall clock where ical.js reads DTSTART as
-  floating (`localiseUtcMarks`) — else the exclusion would not apply and a
-  moved date would appear twice.
+  an observance is taken out of the calendar. EXDATE, RDATE and RECURRENCE-ID in UTC
+  (a Z, or a TZID that names it: Etc/UTC, UTC, GMT) are rewritten to the series' wall clock wherever the times are converted
+  here and not by ical.js (`localiseUtcMarks`: a floating DTSTART, or a TZID
+  Intl knows) — else the exclusion would not apply and a moved date would
+  appear twice or, by a VTIMEZONE an hour off, not at all. An
+  `RDATE;VALUE=PERIOD` is read as its starts, each period with its own end
+  (ical.js expands none); a series with a wall-clock DTSTART and a DTEND in
+  UTC keeps the length between the two instants (`mixedLength`).
 - The page opens on the home games of the next seven days (`art=spiel`,
   `ort=heim`, `zeit=woche`; an unknown side counts as home); `art=alle` and
   `zeit=alle` lift a filter. Home/away only ever touches games. Old links
@@ -462,7 +502,9 @@ store index — run installs unsandboxed.
   reset and the brand forget; index.html's privacy note says so.
 - Changing the data contract means changing `pipeline/contract.mjs`, the
   snapshot under `test/fixtures/site-data/` and the pinned feed together.
-  The snapshot keeps at least five sports with upcoming dates (the gate's
+  The snapshot's meta.json carries `state`, the hash of its events.json and
+  status.json (`stateHash`): an edit of either means recomputing it
+  (test-pinned by `checkSiteData`). The snapshot keeps at least five sports with upcoming dates (the gate's
   sport-chip check fails below that).
 - The issue-form sport options equal the taxonomy labels (test-pinned); a
   label must not contain ", ".
