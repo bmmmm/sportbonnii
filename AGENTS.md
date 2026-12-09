@@ -502,7 +502,9 @@ store index — run installs unsandboxed.
   reset and the brand forget; index.html's privacy note says so.
 - Changing the data contract means changing `pipeline/contract.mjs`, the
   snapshot under `test/fixtures/site-data/` and the pinned feed together.
-  The snapshot keeps at least five sports with upcoming dates (the gate's
+  The snapshot's meta.json carries `state`, the hash of its events.json and
+  status.json (`stateHash`): an edit of either means recomputing it
+  (test-pinned by `checkSiteData`). The snapshot keeps at least five sports with upcoming dates (the gate's
   sport-chip check fails below that).
 - The issue-form sport options equal the taxonomy labels (test-pinned); a
   label must not contain ", ".
