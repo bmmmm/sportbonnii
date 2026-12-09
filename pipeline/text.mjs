@@ -14,16 +14,20 @@ const NAMED_ENTITIES = {
   euro: '€', copy: '©', trade: '™', reg: '®',
 };
 
+// A character's number: not past Unicode's end and not half a pair (a lone surrogate is no text; written to a
+// feed it would come out as U+FFFD).
+const isCharacter = (cp) => Number.isFinite(cp) && cp > 0 && cp <= 0x10ffff && (cp < 0xd800 || cp > 0xdfff);
+
 /** Decode numeric (&#8211; / &#x2013;) and common named HTML entities. */
 export function decodeEntities(s) {
   return s.replace(/&(#x?[0-9a-f]+|[a-z]+);/gi, (match, body) => {
     if (body.startsWith('#x') || body.startsWith('#X')) {
       const cp = Number.parseInt(body.slice(2), 16);
-      return Number.isFinite(cp) && cp > 0 && cp <= 0x10ffff ? String.fromCodePoint(cp) : match;
+      return isCharacter(cp) ? String.fromCodePoint(cp) : match;
     }
     if (body.startsWith('#')) {
       const cp = Number.parseInt(body.slice(1), 10);
-      return Number.isFinite(cp) && cp > 0 && cp <= 0x10ffff ? String.fromCodePoint(cp) : match;
+      return isCharacter(cp) ? String.fromCodePoint(cp) : match;
     }
     return Object.hasOwn(NAMED_ENTITIES, body) ? NAMED_ENTITIES[body] : match;
   });

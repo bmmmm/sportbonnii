@@ -505,6 +505,9 @@ test('text helpers: entities, tags, whitespace', () => {
   assert.equal(singleLineText('&lt;img src=x onerror=alert(1)&gt;'), '<img src=x onerror=alert(1)>');
   assert.equal(htmlToText('<p>Eins</p><p>Zwei<br>Drei</p><ul><li>a</li></ul>'), 'Eins\nZwei\nDrei\n- a');
   assert.equal(decodeEntities('&auml;&szlig;&unknown;'), 'äß&unknown;');
+  // Half a character is none: a surrogate's number stays as written, the pair's own number is the character.
+  assert.equal(decodeEntities('a&#xD800;b&#55296;c&#xDFFF;d'), 'a&#xD800;b&#55296;c&#xDFFF;d');
+  assert.equal(decodeEntities('&#x1F3C9;&#127945;&#xD7FF;&#xE000;'), '🏉🏉\uD7FF\uE000');
 });
 
 test('tz: Berlin offsets across DST, gaps, window boundaries', () => {
