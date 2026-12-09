@@ -237,6 +237,15 @@ test('caps: title 200, description 400, both with an ellipsis', () => {
   assert.equal(clip('kurz', 10), 'kurz');
 });
 
+test('a description is read once, however long a run of blanks in it', () => {
+  // The blanks before a line end were looked for from every blank of a run: 50 000 of them took seconds.
+  const started = performance.now();
+  assert.equal(asClub({ description: `Treffpunkt${' '.repeat(50_000)}Halle 3` }).description, 'Treffpunkt…');
+  assert.equal(asClub({ description: `Treffpunkt${' \t'.repeat(25_000)}\nHalle 3 \t\n\n\n\nBitte pünktlich` }).description, 'Treffpunkt\nHalle 3\n\nBitte pünktlich');
+  const ms = performance.now() - started;
+  assert.ok(ms < 1000, `${Math.round(ms)} ms`);
+});
+
 test('exclude: case-insensitive against title and tags', () => {
   assert.equal(asPlatform({ title: 'Fahrrad-DEMONSTRATION am Rhein' }), null);
   assert.equal(asPlatform({ title: 'Radtour', tags: ['Demonstration'] }), null);

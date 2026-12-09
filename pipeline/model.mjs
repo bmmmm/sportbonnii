@@ -620,7 +620,9 @@ export function normalizeEvent(raw, { owner, kind: ownerKind, source, ctx, windo
   sports = uniqueInOrder(sports.filter((s) => ctx.sportIds.has(s)), ctx.order);
   if (!sports.length) sports = ['sonstiges'];
 
-  let description = clip(String(raw.description ?? '').replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim(), MAX_DESCRIPTION) || null;
+  // The blanks before a line end, looked for at the start of a run only: from every blank of it, a long run
+  // without a line end is walked once per blank.
+  let description = clip(String(raw.description ?? '').replace(/(?<![ \t])[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim(), MAX_DESCRIPTION) || null;
   const linkOf = (value) => {
     const u = safeHttpUrl(value);
     return u && u.length <= MAX_URL ? u : null;
