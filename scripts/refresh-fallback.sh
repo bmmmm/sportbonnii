@@ -21,6 +21,7 @@ cd "$(dirname "$0")/.."
 [ -z "$(git status --porcelain)" ] || { echo "refresh-fallback: the checkout has uncommitted changes" >&2; exit 1; }
 
 remotes=$(git remote)
+[ -n "$remotes" ] || { echo "refresh-fallback: no remote to publish to" >&2; exit 1; }
 for remote in $remotes; do
   git fetch --quiet "$remote" main
   git merge --quiet --ff-only "$remote/main" || { echo "refresh-fallback: main and $remote/main have moved apart" >&2; exit 1; }

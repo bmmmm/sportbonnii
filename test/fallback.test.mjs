@@ -175,7 +175,9 @@ async function scheduledCheckout() {
   const work = join(dir, 'work');
   const bin = join(dir, 'bin');
   const quiet = ['-c', 'user.name=test', '-c', 'user.email=test@example.org', '-c', 'core.hooksPath=/dev/null', '-c', 'commit.gpgsign=false'];
-  const git = (cwd, ...args) => execFileSync('git', [...quiet, ...args], { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+  // No GIT_DIR and the like from outside (a hook, `git rebase -x`): every git here must mean the throwaway checkout.
+  const outside = Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.startsWith('GIT_')));
+  const git = (cwd, ...args) => execFileSync('git', [...quiet, ...args], { cwd, env: outside, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
   await mkdir(join(work, 'scripts'), { recursive: true });
   await mkdir(join(work, 'registry'), { recursive: true });
   await mkdir(bin);
@@ -195,7 +197,7 @@ async function scheduledCheckout() {
     git(work, 'push', '--quiet', remote, 'main');
   }
   const refresh = (...args) => {
-    const env = { ...process.env, PATH: `${bin}:${process.env.PATH}`, GIT_CONFIG_COUNT: '4', GIT_CONFIG_KEY_0: 'user.name', GIT_CONFIG_VALUE_0: 'test', GIT_CONFIG_KEY_1: 'user.email', GIT_CONFIG_VALUE_1: 'test@example.org', GIT_CONFIG_KEY_2: 'core.hooksPath', GIT_CONFIG_VALUE_2: '/dev/null', GIT_CONFIG_KEY_3: 'commit.gpgsign', GIT_CONFIG_VALUE_3: 'false' };
+    const env = { ...outside, PATH: `${bin}:${process.env.PATH}`, GIT_CONFIG_COUNT: '4', GIT_CONFIG_KEY_0: 'user.name', GIT_CONFIG_VALUE_0: 'test', GIT_CONFIG_KEY_1: 'user.email', GIT_CONFIG_VALUE_1: 'test@example.org', GIT_CONFIG_KEY_2: 'core.hooksPath', GIT_CONFIG_VALUE_2: '/dev/null', GIT_CONFIG_KEY_3: 'commit.gpgsign', GIT_CONFIG_VALUE_3: 'false' };
     try {
       return { code: 0, out: execFileSync(join(work, 'scripts/refresh-fallback.sh'), args, { cwd: work, env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }) };
     } catch (err) {
@@ -243,4 +245,10 @@ test('refresh-fallback.sh publishes its own commit and nothing else: a main with
   assert.equal(lagging.code, 0, lagging.out);
   assert.equal(git(work, 'rev-parse', 'HEAD~2'), start);
   assert.equal(head('second'), git(work, 'rev-parse', 'HEAD'));
+
+  git(work, 'remote', 'remove', 'first');
+  git(work, 'remote', 'remove', 'second');
+  const alone = refresh();
+  assert.equal(alone.code, 1, alone.out);
+  assert.match(alone.out, /no remote to publish to/);
 });
