@@ -204,4 +204,7 @@ test('a series of RDATEs alone begins with its DTSTART', () => {
   assert.equal(new Set(ids).size, 2);
   // With a rule nothing changes: ical.js gives the DTSTART itself.
   assert.deepEqual(starts(timed('RRULE:FREQ=WEEKLY;COUNT=2\r\nRDATE;TZID=Europe/Berlin:20270420T190000\r\n')), ['04-05T19:00 Lehrgang', '04-12T19:00 Lehrgang', '04-20T19:00 Lehrgang']);
+  // An EXDATE that names its day takes it out like one that names its time.
+  assert.deepEqual(starts(timed('RDATE;TZID=Europe/Berlin:20270410T100000\r\nEXDATE;VALUE=DATE:20270405\r\n')), ['04-10T10:00 Lehrgang']);
+  assert.deepEqual(starts(timed('RDATE;TZID=Europe/Berlin:20270410T100000\r\nEXDATE;VALUE=DATE:20270406\r\n')), ['04-05T19:00 Lehrgang', '04-10T10:00 Lehrgang'], 'another day');
 });

@@ -212,7 +212,10 @@ function ownStart(master, hint) {
   const start = master.startDate;
   const at = toMs(start, hint);
   const names = (name) => comp.getAllProperties(name).some((p) => p.getValues().some((t) => t instanceof ICAL.Time && toMs(t, hint) === at));
-  return names('rdate') || names('exdate') ? null : start;
+  // An EXDATE may name the day alone ("EXDATE;VALUE=DATE:…"): it takes out the date that starts on it.
+  const dayOut = () => !start.isDate && comp.getAllProperties('exdate')
+    .some((p) => p.getValues().some((t) => t instanceof ICAL.Time && t.isDate && dateOf(t) === dateOf(start)));
+  return names('rdate') || names('exdate') || dayOut() ? null : start;
 }
 
 function expandSeries(master, hint, startMs, endMs, maxInstances, budget, warnings) {
