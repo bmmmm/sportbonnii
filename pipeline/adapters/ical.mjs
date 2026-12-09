@@ -59,27 +59,29 @@ function toMs(t, hint) {
 const isUtc = (t) => Boolean(t && !t.isDate && t.zone && t.zone.tzid === 'UTC');
 
 /**
- * EXDATE and RECURRENCE-ID given in UTC, rewritten to the wall clock of a series whose DTSTART ical.js reads
- * as floating (no TZID, or one the feed does not define). It matches an exclusion and an override against
- * the wall clock of the occurrence, so "EXDATE:…T170000Z" beside "DTSTART;TZID=Europe/Berlin:…T190000"
- * would exclude nothing and the moved date would appear twice.
+ * EXDATE and RECURRENCE-ID given in UTC, rewritten to the wall clock of a series whose times are converted
+ * here and not by ical.js: no TZID, one the feed does not define, or one Intl knows — whatever the feed's
+ * VTIMEZONE says. ical.js matches an exclusion and an override against the occurrence as it reads it, so
+ * "EXDATE:…T170000Z" beside "DTSTART;TZID=Europe/Berlin:…T190000" would exclude nothing where it reads the
+ * DTSTART as floating or by a VTIMEZONE that is an hour off: the excluded date stays, the moved one appears
+ * twice or not at all. The rewritten mark takes the DTSTART's zone, so both are read alike.
  */
 function localiseUtcMarks(vevents) {
   const startOf = (v) => v.getFirstProperty('dtstart')?.getFirstValue();
-  const floating = (v) => { const s = startOf(v); return Boolean(s && !s.isDate && s.zone?.tzid === 'floating'); };
   // An override follows its series: the wall clock its RECURRENCE-ID names is the master's.
   const masters = new Map(vevents.filter((v) => !v.hasProperty('recurrence-id')).map((v) => [String(v.getFirstPropertyValue('uid')), v]));
-  const local = (t, zone) => new ICAL.Time({ ...wallParts(t.toUnixTime() * 1000, zone), isDate: false });
   for (const v of vevents) {
     const series = masters.get(String(v.getFirstPropertyValue('uid'))) ?? v;
-    if (!floating(series)) continue;
-    const zone = zoneHintOf(series).zone ?? BERLIN;
+    const start = startOf(series);
+    const { zone } = zoneHintOf(series);
+    if (!start || start.isDate || !zone) continue;
+    const local = (t) => new ICAL.Time({ ...wallParts(t.toUnixTime() * 1000, zone), isDate: false }, start.zone);
     for (const p of v.getAllProperties('exdate')) {
       const values = p.getValues();
-      if (values.some(isUtc)) p.setValues(values.map((t) => (isUtc(t) ? local(t, zone) : t)));
+      if (values.some(isUtc)) p.setValues(values.map((t) => (isUtc(t) ? local(t) : t)));
     }
     const rid = v.getFirstProperty('recurrence-id');
-    if (rid && isUtc(rid.getFirstValue())) rid.setValue(local(rid.getFirstValue(), zone));
+    if (rid && isUtc(rid.getFirstValue())) rid.setValue(local(rid.getFirstValue()));
   }
 }
 

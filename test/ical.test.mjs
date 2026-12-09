@@ -180,6 +180,10 @@ test('EXDATE and RECURRENCE-ID in UTC apply to a series whose zone the feed does
   assert.deepEqual(starts(cal(series(';TZID=Europe/Berlin'), vtz('Europe/Berlin'))), expected, 'an empty VTIMEZONE');
   assert.deepEqual(starts(cal(series(';TZID=Europe/Berlin'), vtz('Europe/Berlin', DAYLIGHT))), expected, 'a defined zone, as before');
   assert.deepEqual(starts(cal(series(';TZID=W. Europe Standard Time'))), expected, 'a Windows name');
+  // The times follow Intl, so the marks must too: by a definition an hour off the excluded date stayed and the moved one was lost.
+  assert.deepEqual(starts(cal(series(';TZID=Europe/Berlin'), vtz('Europe/Berlin', STANDARD))), expected, 'standard time only, in summer');
+  assert.deepEqual(parseIcal(cal(series(';TZID=Europe/Berlin'), vtz('Europe/Berlin', STANDARD)), windowMs(WINDOW)).events.map((e) => e.recurrenceId).sort(),
+    parseIcal(cal(series(';TZID=Europe/Berlin'), vtz('Europe/Berlin', DAYLIGHT)), windowMs(WINDOW)).events.map((e) => e.recurrenceId).sort(), 'the ids are the instants');
 });
 
 test('a series of RDATEs alone begins with its DTSTART', () => {

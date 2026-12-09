@@ -321,9 +321,10 @@ store index — run installs unsandboxed.
   clock, never UTC (ical.js would read it as UTC). A TZID Intl knows is
   converted with Intl whatever the feed's VTIMEZONE says; a VTIMEZONE without
   an observance is taken out of the calendar. EXDATE and RECURRENCE-ID in UTC
-  are rewritten to the series' wall clock where ical.js reads DTSTART as
-  floating (`localiseUtcMarks`) — else the exclusion would not apply and a
-  moved date would appear twice.
+  are rewritten to the series' wall clock wherever the times are converted
+  here and not by ical.js (`localiseUtcMarks`: a floating DTSTART, or a TZID
+  Intl knows) — else the exclusion would not apply and a moved date would
+  appear twice or, by a VTIMEZONE an hour off, not at all.
 - The page opens on the home games of the next seven days (`art=spiel`,
   `ort=heim`, `zeit=woche`; an unknown side counts as home); `art=alle` and
   `zeit=alle` lift a filter. Home/away only ever touches games. Old links
