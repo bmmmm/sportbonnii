@@ -255,7 +255,10 @@ for (const [page, entry] of Object.entries(PAGES)) {
       const text = readFileSync(join(icsDir, file), 'utf8');
       bytes += Buffer.byteLength(text);
       const uids = (text.match(/^UID:[0-9a-f]{16}@sportbonnii\r$/gm) ?? []).map((l) => l.slice(4, 20)).sort();
-      if (uids.join() !== feedEvents(events, v).map((e) => e.id).sort().join() || !text.startsWith('BEGIN:VCALENDAR\r\n') || !text.endsWith('END:VCALENDAR\r\n')) wrong.push(file);
+      // Every event of the file is one of those: an event under another UID is a date the page does not show.
+      const count = (line) => text.split(`\r\n${line}\r\n`).length - 1;
+      if (uids.join() !== feedEvents(events, v).map((e) => e.id).sort().join() || !text.startsWith('BEGIN:VCALENDAR\r\n') || !text.endsWith('END:VCALENDAR\r\n')
+        || count('BEGIN:VEVENT') !== uids.length || count('END:VEVENT') !== uids.length) wrong.push(file);
       if (!uids.length && offered.includes(v) && !plain.includes(file)) wrong.push(`${file} (offered empty)`);
     }
     if (missing.length || extra.length || wrong.length) fail(`site/data/ics: missing ${missing.slice(0, 5).join(', ') || '–'}, not in the set ${extra.slice(0, 5).join(', ') || '–'}, other dates than the page shows ${wrong.slice(0, 5).join(', ') || '–'}`);
