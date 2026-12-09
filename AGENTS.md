@@ -135,7 +135,8 @@ store index — run installs unsandboxed.
   counts (an opponent is called „Jugend 07", „Kinderhaus"; a spaced dash
   that no side decides and that stands beside a hall, a time, a group or a
   date of the club's own is no pairing — `NO_TEAM`: „Jugendtraining - Halle
-  2" is youth), and where
+  2" is youth — unless another side is a team, neither such a half nor a
+  group alone: „TSV Bonn - Jugend 07 Bergheim, 3. Spieltag" is none), and where
   exactly one side names the club only that side counts, with what stands
   outside the pairing — a label, a lead up to a colon, a league code in
   brackets: „Telekom Baskets Bonn vs. FC Bayern München U19" is the adults'

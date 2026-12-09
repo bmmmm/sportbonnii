@@ -288,6 +288,10 @@ test('ageOf: in a pairing only the club\'s own side names its class, and a youth
     assert.deepEqual(ageOf(t, bsc), [], t);
     assert.deepEqual(ageOf(t), [], t);
   }
+  // A label in one half parts no teams only when the other half is no team either: was youth, a label cancelled the pairing.
+  for (const t of ['TSV Bonn - Jugend 07 Bergheim, 3. Spieltag', 'Jugend 07 Bergheim - SV Ennert Hallenturnier', 'SV Halle 2 - Jugend Eintracht']) {
+    assert.deepEqual(ageOf(t), [], t);
+  }
 });
 
 test('ageOf: the title alone decides — a tag names no class', () => {

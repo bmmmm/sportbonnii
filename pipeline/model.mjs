@@ -194,6 +194,8 @@ const NO_TEAM = new RegExp('\\d{1,2}[:.]\\d{2}|\\d\\s*uhr(?![\\p{L}\\p{N}])|(?<!
   + '|halle\\s*\\d|\\p{L}(?:halle|platz|bad|zentrum|stadion|schule|raum|saal)(?![\\p{L}\\p{N}])|(?:vereins|club|sport)heim'
   + '|training|turnen|gruppe|anfanger|fortgeschritten|ferien|anmeldung|sitzung|versammlung|workshop|lehrgang|turnier|ausflug'
   + '|(?:kurs|treff|camp|feier|fest|lager|tag|fahrt|cup|pokal|termin)(?![\\p{L}\\p{N}])|fallt|abgesagt|ausfall|absage', 'u');
+// A half that is a group and nothing else ("Jugend", "Kinder", "Mädchen und Jungen"): no team's name.
+const GROUP_ALONE = /^[\s&/+,-]*(?:(?:jugend|kinder|kids|nachwuchs|madchen|jungen|junior(?:en|innen)?|schuler(?:innen)?|knaben|youth|bambini|minis|und)[\s&/+,-]*)+$/;
 
 /**
  * The pairing a title holds, or null: `sides` — the two halves as written,
@@ -228,8 +230,11 @@ function pairingOf(title, club) {
       if (found) return found;
     }
     // No split decides. Two names still make a pairing — a half that is a hall, a time, a group or a date of its
-    // own makes none ("Jugendtraining - Halle 2"): that dash parts no teams.
-    return VS.test(title) || !parts.some((s) => NO_TEAM.test(fold(s.replace(BRACKETS, ' ')))) ? { sides: null, own: null, labels } : null;
+    // own makes none ("Jugendtraining - Halle 2"): that dash parts no teams. Unless another half is a team: neither
+    // such a half nor a group alone ("TSV Bonn - Jugend 07 Bergheim, 3. Spieltag" is a pairing, "Jugend - Kreispokal" none).
+    const half = (s) => fold(s.replace(BRACKETS, ' '));
+    const team = (s) => !NO_TEAM.test(half(s)) && !GROUP_ALONE.test(half(s));
+    return VS.test(title) || !parts.some((s) => NO_TEAM.test(half(s))) || parts.some(team) ? { sides: null, own: null, labels } : null;
   }
   if (!names.length) return null;
   const atHyphen = (side, first) => names.some((n) => {
