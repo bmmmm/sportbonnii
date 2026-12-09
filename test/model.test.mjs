@@ -360,6 +360,9 @@ test('home: the title marker, then a pairing, the club venue, Bonn, another post
   assert.equal(spiel('TSV Bonn rrh. 3. Männer vs. HSG GEISLAR-OBERKASSEL (auswärts)', 'SPORTHALLE RINGSTRASSE, BONN'), false);
   assert.equal(spiel("Men's Regionalliga Away"), false);
   assert.equal(spiel('Damen zu Gast bei TuS Pützchen', 'Sportplatz Pützchen, Bonn'), false);
+  assert.equal(spiel('Spieltag: zu Gast beim TV Geislar'), false, '„bei" with its article');
+  assert.equal(spiel('Herren zu Gast beim Godesberger TV', 'Pennenfeldhalle, Bonn'), false);
+  assert.equal(spiel('Gastgeber beim Turnier der Stadtmeister', 'Sportpark Nord, 53117 Bonn'), true, 'the host is no guest');
   assert.equal(spiel('Herren: Heim gegen TuS Pützchen'), true);
   assert.equal(spiel('U16W Home Game vs. St. Pauli'), true);
   assert.equal(spiel('Heimspiel gegen RK Heusenstamm'), true);

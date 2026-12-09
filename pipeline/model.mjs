@@ -232,7 +232,7 @@ function pairingSide(title, club) {
 export function homeGame(title, location, club, kind) {
   if (kind !== 'spiel') return null;
   const t = fold(title);
-  if (hasWordStart(t, 'auswarts') || hasWhole(t, 'away') || hasWhole(t, 'gast bei')) return false;
+  if (hasWordStart(t, 'auswarts') || hasWhole(t, 'away') || hasWhole(t, 'gast bei') || hasWhole(t, 'gast beim')) return false;
   if (hasWhole(t, 'heim') || hasWhole(t, 'home') || hasWordStart(t, 'heimspiel') || hasWordStart(t, 'heimturnier')) return true;
   const side = pairingSide(title, club);
   if (side !== null) return side;
