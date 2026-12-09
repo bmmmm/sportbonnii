@@ -419,9 +419,10 @@ const CALLED_OFF = new RegExp(`(?<![\\p{L}\\p{N}])(?:fallt\\s+(?:(?!nicht(?![\\p
 const NOT_CALLED_OFF = /\b(?:entfallt nicht|nicht abgesagt|ursprunglich abgesagt|(?:not|nicht) (?:cancell?ed|postponed))\b/g;
 // The noun stands for the date only at the title's start or end ("ABSAGE Heimspiel", "Absage: Training", "Training
 // (Absage)"); elsewhere, and before a word that asks for one, it is the answer a club wants ("Zu- oder Absage bis
-// Mittwoch", "Absage bitte per Mail") — as it is where a word up to the next colon asks ("Absage der Teilnahme bitte
-// an …", "Absage möglich bis 1.12.: Turnier") or the noun starts a compound ("Absage-Frist beachten").
-const ABSAGE_ASKS = '[^:!]*(?<![\\p{L}\\p{N}])(?:bitte|bis(?!\\s+auf\\s+weiteres)|moglich|teilnahme|frist|spatestens|rechtzeitig|erbeten|erforderlich)(?![\\p{L}\\p{N}])';
+// Mittwoch", "Absage bitte per Mail") — as it is where the word right after it asks ("Absage der Teilnahme bitte
+// an …", "Absage möglich bis 1.12.: Turnier") or the noun starts a compound ("Absage-Frist beachten"). Further on
+// such a word belongs to the date called off ("Absage Training bis Ende Januar", "… – Teilnahme nicht möglich").
+const ABSAGE_ASKS = '(?:bitte|bis(?!\\s+auf\\s+weiteres)|moglich|(?:der\\s+)?teilnahme|frist|spatestens|rechtzeitig|erbeten|erforderlich)(?![\\p{L}\\p{N}])';
 const ABSAGE = new RegExp('^[^\\p{L}\\p{N}]*absage(?:\\s*(?:[:!–]|-(?!\\p{L})|$)'
   + `|\\s+(?!(?:an|per|bei|oder|und|nur|unter|via|bzw)(?![\\p{L}\\p{N}]))(?!${ABSAGE_ASKS}))|(?:[-–:]\\s*|\\()absage!*\\)?\\s*$`, 'u');
 const calledOff = (t) => {
