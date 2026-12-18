@@ -182,6 +182,9 @@ export function extractJsonLdEvents(html, pageUrl) {
 /** Adapter entry point: the configured page itself carries the events. */
 export async function fetchEvents(source, ctx) {
   const res = await ctx.get(source.url, { accept: 'text/html,application/xhtml+xml', robots: false });
+  // A page without a single block is not the club's calendar (a challenge page, a login wall): an error keeps the previous
+  // dates, "0 events" would drop a small source to nothing at once. Blocks without events stay an empty schedule.
+  if (!ldJsonBlocks(res.body).length) throw new Error('no ld+json block on the page — not the calendar page (a challenge or an error page?)');
   return extractJsonLdEvents(res.body, res.url);
 }
 

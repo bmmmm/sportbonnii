@@ -684,3 +684,26 @@ test('the job summary names at most 50 warnings and counts the rest', async () =
   assert.equal((section.match(/^- `/gm) || []).length, 50);
   assert.match(section, /\(\+[1-9]\d* weitere\)/);
 });
+
+test('a JSON-LD page without any ld+json block is an error and keeps the previous events', async () => {
+  const reg = await tempRegistry({
+    clubs: [{ id: 'j-club', name: 'J Club', sports: ['radsport'], website: 'https://j.example/', sources: [{ id: 'termine', type: 'jsonld', url: 'https://j.example/termine/' }] }],
+    platforms: [],
+  });
+  const out = await mkdtemp(join(tmpdir(), 'sb-ld-'));
+  const ev = (i) => ({ '@type': 'Event', name: `Ausfahrt ${i}`, startDate: `2026-10-${20 + i}T18:00:00+02:00`, url: `https://j.example/e/${i}` });
+  const page = (body) => `<html><body>${body}</body></html>`;
+  const good = page(`<script type="application/ld+json">${JSON.stringify([ev(0), ev(1), ev(2)])}</script>`);
+  const first = await run(opts(out, reg, servingFetch({ 'https://j.example/termine/': good })));
+  assert.equal(first.status['j-club/termine'].count, 3);
+  const challenge = page('<h1>Just a moment...</h1>');
+  const second = await run({ ...opts(out, reg, servingFetch({ 'https://j.example/termine/': challenge })), now: new Date('2026-10-15T10:00:00Z') });
+  assert.equal(second.status['j-club/termine'].state, 'error');
+  assert.match(second.status['j-club/termine'].error, /ld\+json/);
+  assert.equal(second.status['j-club/termine'].count, 3);
+  assert.equal(second.events.length, 3);
+  // Blocks that hold no events are still an empty schedule, not an error.
+  const empty = page('<script type="application/ld+json">{"@type":"Organization","name":"J Club"}</script>');
+  const third = await run({ ...opts(out, reg, servingFetch({ 'https://j.example/termine/': empty })), now: new Date('2026-10-16T10:00:00Z') });
+  assert.equal(third.status['j-club/termine'].state, 'ok');
+});
