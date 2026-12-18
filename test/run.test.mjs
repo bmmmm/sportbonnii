@@ -654,3 +654,33 @@ test('a source that validates with Last-Modified only is asked conditionally too
   assert.match(second.summary, /\| lm-test\/kalender \| ok \| \d+ \| ±0 \| unchanged \(304\) \|/);
   assert.deepEqual(second.status, first.status);
 });
+
+const SINGLE = {
+  clubs: [{ id: 'rc-test', name: 'RC Test', sports: ['rugby'], website: 'https://rc.example/', aliases: ['RC Test'], sources: [{ id: 'kalender', type: 'ical', url: 'https://rc.example/k.ics' }] }],
+  platforms: [],
+};
+const vcal = (vevents) => ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//test//EN', ...vevents, 'END:VCALENDAR', ''].join('\r\n');
+const vevent = (uid, summary, dtstart = null) => ['BEGIN:VEVENT', `UID:${uid}`, 'DTSTAMP:20260901T000000Z', ...(dtstart ? [`DTSTART:${dtstart}`] : []), `SUMMARY:${summary}`, 'END:VEVENT'].join('\r\n');
+
+test('skipped records are named in the job summary', async () => {
+  const reg = await tempRegistry(SINGLE);
+  const out = await mkdtemp(join(tmpdir(), 'sb-skip-'));
+  const day = (i) => `2026-10-${String(20 + i)}`.replace(/-/g, '') + 'T180000';
+  const good = Array.from({ length: 8 }, (_, i) => vevent(`good-${i}@test`, `Training ${i}`, day(i)));
+  const first = await run(opts(out, reg, servingFetch({ 'https://rc.example/k.ics': vcal(good) })));
+  assert.equal(first.status['rc-test/kalender'].count, 8);
+  const second = [...good.slice(0, 3), ...Array.from({ length: 5 }, (_, i) => vevent(`nodate-${i}@test`, `Ohne Datum ${i}`))];
+  const res = await run({ ...opts(out, reg, servingFetch({ 'https://rc.example/k.ics': vcal(second) })), now: new Date('2026-10-15T10:00:00Z') });
+  assert.equal(res.status['rc-test/kalender'].state, 'ok');
+  assert.match(res.summary, /### Warnungen/);
+  assert.match(res.summary, /nodate-0@test/);
+});
+
+test('the job summary names at most 50 warnings and counts the rest', async () => {
+  const reg = await tempRegistry(SINGLE);
+  const feed = vcal([vevent('good@test', 'Training', '20261020T180000'), ...Array.from({ length: 60 }, (_, i) => vevent(`nodate-${i}@test`, `Ohne Datum ${i}`))]);
+  const res = await run(opts(await mkdtemp(join(tmpdir(), 'sb-cap-')), reg, servingFetch({ 'https://rc.example/k.ics': feed })));
+  const section = res.summary.split('### Warnungen')[1];
+  assert.equal((section.match(/^- `/gm) || []).length, 50);
+  assert.match(section, /\(\+[1-9]\d* weitere\)/);
+});

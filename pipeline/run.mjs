@@ -359,10 +359,13 @@ export async function run(opts = {}) {
   }
   if (merged.events.length > WARN_ABOVE) warnings.push(`${merged.events.length} events — above ${WARN_ABOVE}, the table starts to get heavy`);
 
+  // The health warnings have their own section below; what is named here is what the run itself dropped or skipped.
+  const notes = [...warnings];
   const health = sourceWarnings({ registry, events: merged.events, status: merged.status, today, fallbacks });
   warnings.push(...health.map((w) => `${w.source}: ${w.message}`));
   await writeOutputs({ outDir, registry, window, events: merged.events, status: merged.status, now, build, health });
-  const summary = summarize({ results, merged, previous, order, started }) + (health.length ? '\n\n### Kalender prüfen\n\n' + health.map((w) => `- ${w.source}: ${w.message}`).join('\n') : '');
+  const summary = summarize({ results, merged, previous, order, started }) + (health.length ? '\n\n### Kalender prüfen\n\n' + health.map((w) => `- ${w.source}: ${w.message}`).join('\n') : '')
+    + (notes.length ? '\n\n### Warnungen\n\n' + notes.slice(0, MAX_SUMMARY_WARNINGS).map((w) => `- ${codeQuote(w)}`).join('\n') + (notes.length > MAX_SUMMARY_WARNINGS ? `\n- (+${notes.length - MAX_SUMMARY_WARNINGS} weitere)` : '') : '');
   for (const w of warnings) log(`warning: ${w}`);
   return { events: merged.events, status: merged.status, summary, warnings, window };
 }
@@ -470,6 +473,7 @@ export async function writeFeeds({ icsDir, registry, window, events }) {
 }
 
 // Foreign text goes into the CI job summary: code-quote it so it cannot become markup.
+const MAX_SUMMARY_WARNINGS = 50;
 const codeQuote = (text) => `\`${String(text).replace(/[\`|\r\n]/g, ' ').slice(0, 200)}\``;
 
 function summarize({ results, merged, previous, order, started }) {
