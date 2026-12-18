@@ -716,7 +716,7 @@ test('a truncated local events.json is logged, a missing one is a quiet first ru
   await writeFile(join(broken, 'events.json'), '{"window":{"from":"2026-09-01","to":"2027-1');
   await writeFile(join(broken, 'status.json'), '{}');
   await run({ ...opts(broken, reg, servingFetch(table)), log: (l) => lines.push(l) });
-  assert.ok(lines.some((l) => l.includes('events.json') && /JSON|Unexpected|position/i.test(l)), `no line names the unreadable file: ${lines.join(' | ')}`);
+  assert.ok(lines.some((l) => l.includes('events.json') && / in JSON at position \d+|Unexpected end of JSON input/.test(l)), `no line names the unreadable file: ${lines.join(' | ')}`);
   lines.length = 0;
   await run({ ...opts(await mkdtemp(join(tmpdir(), 'sb-none-')), reg, servingFetch(table)), log: (l) => lines.push(l) });
   assert.equal(lines.some((l) => l.includes('events.json')), false, 'a first run is not an error');
@@ -733,4 +733,5 @@ test('normalizeAll: events dropped for an empty title or an invalid date are cou
   assert.deepEqual(r.warnings, ['6 events dropped: empty title or invalid date']);
   assert.deepEqual(normalizeAll({ events: [raw(0), raw(1, { title: '' })], warnings: [] }, o).warnings, ['1 event dropped: empty title or invalid date']);
   assert.deepEqual(normalizeAll({ events: [raw(0), raw(9, { startMs: Date.parse('2020-01-01T10:00:00Z') })], warnings: [] }, o).warnings, []);
+  assert.deepEqual(normalizeAll({ events: [raw(0), raw(9, { title: '', startMs: Date.parse('2020-01-01T10:00:00Z') }), raw(10, { title: '  ', allDay: true, startDate: '2030-05-01' })], warnings: [] }, o).warnings, [], 'an untitled event outside the window is no loss');
 });

@@ -656,7 +656,6 @@ export function normalizeEvent(raw, { owner, kind: ownerKind, source, ctx, windo
   const sourceKey = `${owner.id}/${source.id}`;
   // Clipped first, tidied second: a kept event's stored title is the clipped one.
   const title = tidyTitle(clip(String(raw.title ?? '').trim(), MAX_TITLE));
-  if (!title) { onUnusable?.(); return null; }
   const tags = (raw.tags ?? []).map((t) => String(t).trim()).filter(Boolean);
   const foldedTitle = fold(title);
   if (excludedEvent(title, tags, source)) return null;
@@ -677,6 +676,8 @@ export function normalizeEvent(raw, { owner, kind: ownerKind, source, ctx, windo
   const firstDay = raw.allDay ? start : berlinDate(raw.startMs);
   const lastDay = raw.allDay ? addDays(end, -1) : end ? berlinDate(raw.endMs - 1) : firstDay;
   if (lastDay < window.from || firstDay >= window.to) return null;
+  // Counted last: an untitled event outside the window or excluded is no loss; one with an invalid date cannot be judged and was counted above.
+  if (!title) { onUnusable?.(); return null; }
 
   // --- club and sports
   let club = ownerKind === 'club' ? owner : clubByAlias(ctx, title, raw.location);
