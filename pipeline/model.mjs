@@ -648,14 +648,15 @@ export function sourceTiming(event, source) {
 
 /**
  * One raw adapter event → an events.json entry, or null when it is dropped
- * (excluded, outside the window, unusable). `owner` is the club or platform,
+ * (excluded, outside the window, unusable — `onUnusable` is called for the
+ * last kind alone, an empty title or an invalid date). `owner` is the club or platform,
  * `kind` 'club' | 'platform', `window` { from, to } as Berlin dates.
  */
-export function normalizeEvent(raw, { owner, kind: ownerKind, source, ctx, window }) {
+export function normalizeEvent(raw, { owner, kind: ownerKind, source, ctx, window, onUnusable = null }) {
   const sourceKey = `${owner.id}/${source.id}`;
   // Clipped first, tidied second: a kept event's stored title is the clipped one.
   const title = tidyTitle(clip(String(raw.title ?? '').trim(), MAX_TITLE));
-  if (!title) return null;
+  if (!title) { onUnusable?.(); return null; }
   const tags = (raw.tags ?? []).map((t) => String(t).trim()).filter(Boolean);
   const foldedTitle = fold(title);
   if (excludedEvent(title, tags, source)) return null;
@@ -664,12 +665,12 @@ export function normalizeEvent(raw, { owner, kind: ownerKind, source, ctx, windo
   let start;
   let end;
   if (raw.allDay) {
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(raw.startDate ?? '')) return null;
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(raw.startDate ?? '')) { onUnusable?.(); return null; }
     start = raw.startDate;
     end = /^\d{4}-\d{2}-\d{2}$/.test(raw.endDate ?? '') && raw.endDate > start ? raw.endDate : addDays(start, 1);
   } else {
     // ±8.64e15 ms is the Date range; beyond it every formatter throws.
-    if (!validMs(raw.startMs)) return null;
+    if (!validMs(raw.startMs)) { onUnusable?.(); return null; }
     start = toBerlinIso(raw.startMs);
     end = validMs(raw.endMs) && raw.endMs > raw.startMs ? toBerlinIso(raw.endMs) : null;
   }

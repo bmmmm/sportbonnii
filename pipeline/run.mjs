@@ -382,10 +382,12 @@ export function normalizeAll(result, opts) {
   const byId = new Map(); // id → the dates normalised under it
   const events = [];
   const warnings = [...(result.warnings ?? [])];
+  let unusable = 0; // dropped for an empty title or an invalid date — a date outside the window or an excluded one is no loss
+  const counting = { ...opts, onUnusable: () => { unusable++; } };
   for (const raw of result.events) {
     let e;
     try {
-      e = normalizeEvent(raw, opts);
+      e = normalizeEvent(raw, counting);
     } catch (err) {
       warnings.push(`skipped an event (${String(raw?.uid ?? '?').slice(0, 60)}): ${err.message}`);
       continue;
@@ -414,6 +416,7 @@ export function normalizeAll(result, opts) {
       }
     }
   }
+  if (unusable) warnings.push(`${unusable} event${unusable === 1 ? '' : 's'} dropped: empty title or invalid date`);
   const needsUid = 'a feed without lasting UIDs needs `uid` in the registry';
   if (shared) warnings.push(`${shared} date${shared === 1 ? ' shares' : 's share'} the UID of an earlier date: each is kept under an id made from that UID and its start — ${needsUid}`);
   if (lost.size) warnings.push(`${lost.size} date${lost.size === 1 ? ' left out: it has' : 's left out: each has'} the UID and the start of another date — ${needsUid}`);

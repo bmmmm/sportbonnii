@@ -721,3 +721,16 @@ test('a truncated local events.json is logged, a missing one is a quiet first ru
   await run({ ...opts(await mkdtemp(join(tmpdir(), 'sb-none-')), reg, servingFetch(table)), log: (l) => lines.push(l) });
   assert.equal(lines.some((l) => l.includes('events.json')), false, 'a first run is not an error');
 });
+
+test('normalizeAll: events dropped for an empty title or an invalid date are counted in one warning, out-of-window and excluded ones are not', async () => {
+  const registry = await loadRegistry();
+  const owner = registry.clubs.find((c) => c.id === 'bsv-roleber');
+  const o = { owner, kind: 'club', source: owner.sources[0], ctx: buildContext(registry), window: { from: '2026-09-01', to: '2027-11-01' } };
+  const raw = (i, over = {}) => ({ uid: `u${i}`, recurrenceId: '', title: `Training ${i}`, allDay: false, startMs: Date.parse('2026-10-20T17:00:00Z') + i * 864e5, endMs: null, tags: [], ...over });
+  const events = [raw(0), raw(1), raw(2), ...[3, 4, 5, 6].map((i) => raw(i, { title: '  ' })), raw(7, { startMs: NaN }), raw(8, { allDay: true, startDate: 'kein Datum' }), raw(9, { startMs: Date.parse('2020-01-01T10:00:00Z') })];
+  const r = normalizeAll({ events, warnings: [] }, o);
+  assert.equal(r.events.length, 3);
+  assert.deepEqual(r.warnings, ['6 events dropped: empty title or invalid date']);
+  assert.deepEqual(normalizeAll({ events: [raw(0), raw(1, { title: '' })], warnings: [] }, o).warnings, ['1 event dropped: empty title or invalid date']);
+  assert.deepEqual(normalizeAll({ events: [raw(0), raw(9, { startMs: Date.parse('2020-01-01T10:00:00Z') })], warnings: [] }, o).warnings, []);
+});
