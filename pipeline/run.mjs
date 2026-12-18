@@ -150,8 +150,9 @@ async function readPrevious({ outDir, previousStateUrl, fetchImpl, log, clubsByI
     if (ok) return { previous: { ...ok, from: 'local', mixed }, failure: null };
     log(`previous state in ${outDir} failed the shape check — ignored`);
     failure = { what: 'the local one failed the shape check' };
-  } catch {
-    // no local state
+  } catch (e) {
+    // No file is a first run; a file that is there and cannot be read or parsed (truncated, unreadable) is not.
+    if (e?.code !== 'ENOENT') log(`local previous state in ${outDir} (events.json, status.json) is unusable: ${e instanceof Error ? e.message : e}`);
   }
   if (!previousStateUrl) return { previous: null, failure };
   const base = previousStateUrl.endsWith('/') ? previousStateUrl : `${previousStateUrl}/`;

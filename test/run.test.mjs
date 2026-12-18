@@ -707,3 +707,17 @@ test('a JSON-LD page without any ld+json block is an error and keeps the previou
   const third = await run({ ...opts(out, reg, servingFetch({ 'https://j.example/termine/': empty })), now: new Date('2026-10-16T10:00:00Z') });
   assert.equal(third.status['j-club/termine'].state, 'ok');
 });
+
+test('a truncated local events.json is logged, a missing one is a quiet first run', async () => {
+  const reg = await tempRegistry(SINGLE);
+  const table = { 'https://rc.example/k.ics': vcal([vevent('a@test', 'Training', '20261020T180000')]) };
+  const lines = [];
+  const broken = await mkdtemp(join(tmpdir(), 'sb-trunc-'));
+  await writeFile(join(broken, 'events.json'), '{"window":{"from":"2026-09-01","to":"2027-1');
+  await writeFile(join(broken, 'status.json'), '{}');
+  await run({ ...opts(broken, reg, servingFetch(table)), log: (l) => lines.push(l) });
+  assert.ok(lines.some((l) => l.includes('events.json') && /JSON|Unexpected|position/i.test(l)), `no line names the unreadable file: ${lines.join(' | ')}`);
+  lines.length = 0;
+  await run({ ...opts(await mkdtemp(join(tmpdir(), 'sb-none-')), reg, servingFetch(table)), log: (l) => lines.push(l) });
+  assert.equal(lines.some((l) => l.includes('events.json')), false, 'a first run is not an error');
+});
