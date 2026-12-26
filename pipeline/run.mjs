@@ -6,8 +6,7 @@
 // ahead (Berlin), so it moves monthly and two runs in one month agree.
 // Previous state: site/data/ when present, else $PREVIOUS_STATE_URL (the live
 // site, read up to three times; a 404 there is the first deploy); anything
-// that fails the shape check is ignored. Events published before the `kind`
-// or `home` field get them first (upgradeLegacyEvent).
+// that fails the shape check is ignored.
 //
 // Only sources with news are re-read in full. A single-request adapter
 // (CONDITIONAL: ical, gancio, jsonld, dav, amphicms) whose last ok answer carried an ETag or
@@ -32,7 +31,7 @@ import { createNet, NetError } from './net.mjs';
 import { buildContext, normalizeEvent, eventId, eventKind, homeGame, titleCancels, tidyTitle, excludedEvent, sourceTiming, ageOf } from './model.mjs';
 import { sourceWarnings } from './health.mjs';
 import { mergeRun } from './merge.mjs';
-import { formatEventsJson, formatJson, checkEvent, knownEvent, EVENT_KEYS, OPTIONAL_KEYS, eventKeys, STATES, stateHash } from './contract.mjs';
+import { formatEventsJson, formatJson, checkEvent, knownEvent, eventKeys, STATES, stateHash } from './contract.mjs';
 import { addMonths, berlinDate } from './tz.mjs';
 import { serializeFeed } from '../site/ics.js';
 import { feedVariants, feedEvents, feedFile, feedName } from '../site/state.js';
@@ -50,24 +49,6 @@ export function windowFor(today) {
 }
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
-// Earlier contract versions: before `kind` and `home`, and before `home`.
-const LEGACY_SHAPES = [['kind', 'home'], ['home']].map((missing) => EVENT_KEYS.filter((k) => !missing.includes(k)).join());
-
-/**
- * An event published before events carried a `kind` or `home` gets them from
- * its title (and, for `home`, its location and the club's venues), keys in
- * contract order; anything else is returned as it is. Known limit: tags and
- * the source's `kind` are not in events.json, so on the first run after the
- * upgrade `changed` moves for a source whose fresh kind needs them.
- * `clubsById` maps registry club ids to clubs (for their venues).
- */
-export function upgradeLegacyEvent(e, clubsById = new Map()) {
-  if (!e || typeof e !== 'object' || !LEGACY_SHAPES.includes(Object.keys(e).filter((k) => !OPTIONAL_KEYS.includes(k)).join()) || typeof e.title !== 'string') return e;
-  const kind = 'kind' in e ? e.kind : eventKind(e.title, [], null);
-  const home = homeGame(e.title, e.location, clubsById.get(e.club) ?? null, kind);
-  return Object.fromEntries(eventKeys(e).map((k) => [k, k === 'kind' ? kind : k === 'home' ? home : e[k]]));
-}
-
 const KEEP = 'keep';
 // eventKind's precedence: a training word beats a celebration, which beats a match word.
 const KIND_RANK = { spiel: 1, veranstaltung: 2, training: 3 };
@@ -109,9 +90,9 @@ export function refreshEvent(e, clubsById = new Map()) {
  * An event's keys this build does not know are dropped first (contract.mjs
  * knownEvent): the state a later build published is kept after a revert.
  */
-export function acceptPrevious(eventsDoc, statusDoc, metaDoc = null, clubsById = new Map()) {
+export function acceptPrevious(eventsDoc, statusDoc, metaDoc = null) {
   if (!eventsDoc || eventsDoc.version !== 1 || !Array.isArray(eventsDoc.events)) return null;
-  const events = eventsDoc.events.map((e) => upgradeLegacyEvent(knownEvent(e), clubsById));
+  const events = eventsDoc.events.map(knownEvent);
   if (events.some((e) => checkEvent(e).length)) return null;
   if (!statusDoc || typeof statusDoc !== 'object' || Array.isArray(statusDoc)) return null;
   for (const s of Object.values(statusDoc)) {
@@ -130,7 +111,7 @@ export function acceptPrevious(eventsDoc, statusDoc, metaDoc = null, clubsById =
  * events.json or status.json is the first deploy and no failure, a wrong shape
  * is final at once.
  */
-async function readPrevious({ outDir, previousStateUrl, fetchImpl, log, clubsById, sleep }) {
+async function readPrevious({ outDir, previousStateUrl, fetchImpl, log, sleep }) {
   const text = (name) => readFile(join(outDir, name), 'utf8');
   // meta.json counts only with the two files it was written with: its build is what allows conditional requests.
   // `mixed` marks a state whose three files are not of one run, for previousLine.
@@ -146,7 +127,7 @@ async function readPrevious({ outDir, previousStateUrl, fetchImpl, log, clubsByI
   let failure = null;
   try {
     const [evText, stText, metaText] = [await text('events.json'), await text('status.json'), await text('meta.json').catch(() => null)];
-    const ok = acceptPrevious(JSON.parse(evText), JSON.parse(stText), ofOneRun(evText, stText, metaText), clubsById);
+    const ok = acceptPrevious(JSON.parse(evText), JSON.parse(stText), ofOneRun(evText, stText, metaText));
     if (ok) return { previous: { ...ok, from: 'local', mixed }, failure: null };
     log(`previous state in ${outDir} failed the shape check — ignored`);
     failure = { what: 'the local one failed the shape check' };
@@ -166,7 +147,7 @@ async function readPrevious({ outDir, previousStateUrl, fetchImpl, log, clubsByI
     if (attempt > 1) await sleep(PREVIOUS_PAUSE_MS);
     try {
       const [evText, stText, metaText] = [await get('events.json'), await get('status.json'), await get('meta.json').catch(() => null)];
-      const ok = acceptPrevious(JSON.parse(evText), JSON.parse(stText), ofOneRun(evText, stText, metaText), clubsById);
+      const ok = acceptPrevious(JSON.parse(evText), JSON.parse(stText), ofOneRun(evText, stText, metaText));
       if (ok) return { previous: { ...ok, from: base, mixed }, failure: null };
       log(`previous state at ${base} failed the shape check — ignored`);
       return { previous: null, failure: { what: 'the published one failed the shape check' } };
@@ -263,7 +244,7 @@ export async function run(opts = {}) {
   const clubsById = new Map(registry.clubs.map((c) => [c.id, c]));
   const sourcesByKey = new Map([...registry.clubs, ...registry.platforms].flatMap((o) => o.sources.map((s) => [`${o.id}/${s.id}`, s])));
   const sleep = opts.sleep ?? ((ms) => new Promise((r) => setTimeout(r, ms)));
-  const { previous, failure } = await readPrevious({ outDir, previousStateUrl, fetchImpl, log, clubsById, sleep });
+  const { previous, failure } = await readPrevious({ outDir, previousStateUrl, fetchImpl, log, sleep });
   log(previousLine(previous, failure));
   const started = previousLine(previous, failure, codeQuote);
   // Another build may have other rules: the previous events are classified again (the same build's are as it left them).

@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { eventKind, normalizeEvent, buildContext } from '../pipeline/model.mjs';
-import { acceptPrevious, upgradeLegacyEvent, refreshEvent } from '../pipeline/run.mjs';
+import { acceptPrevious, refreshEvent } from '../pipeline/run.mjs';
 import { checkEvent, checkSiteData, EVENT_KEYS } from '../pipeline/contract.mjs';
 import { veventLines } from '../site/ics.js';
 import { KIND_IDS } from '../site/kinds.js';
@@ -182,31 +182,18 @@ test('contract: kind is one of the kinds, in its place', () => {
   assert.match(checkSiteData({ ...texts, 'events.json': bad }).join('\n'), /kind must be/);
 });
 
-test('legacy: a previous state without kind or home is accepted and gets both back', () => {
-  const clubsById = new Map(JSON.parse(fixture('clubs.json')).clubs.map((c) => [c.id, c]));
-  const legacy = { ...snapshot, events: snapshot.events.map(({ kind, home, ...e }) => e) };
-  const ok = acceptPrevious(legacy, status, null, clubsById);
-  assert.ok(ok, 'the previous state survives the upgrade');
-  // The snapshot's kinds and home flags were set from titles and places alone, so the upgrade restores it exactly.
-  assert.deepEqual(ok.events, snapshot.events);
-  for (const e of ok.events) assert.equal(Object.keys(e).join(), [...EVENT_KEYS, ...(e.age ? ['age'] : []), ...(e.timeUnknown ? ['timeUnknown'] : [])].join());
-  const withKind = { ...snapshot, events: snapshot.events.map(({ home, ...e }) => e) };
-  assert.deepEqual(acceptPrevious(withKind, status, null, clubsById).events, snapshot.events, 'a state with kind but without home gets home');
-  assert.equal(acceptPrevious(snapshot, status).events.length, snapshot.events.length, 'a current state passes unchanged');
-  // Home from a club venue alone (street and number, no Bonn, no postcode) needs the clubs.
-  const atVenue = { ...legacy.events[0], club: 'rc-bonn-rhein-sieg', title: 'Ligaspiel: Herren gegen RK Köln', location: 'Martin-Luther-King-Str. 22' };
-  assert.equal(upgradeLegacyEvent(atVenue, clubsById).kind, 'spiel');
-  assert.equal(upgradeLegacyEvent(atVenue, clubsById).home, true, 'the club venue makes it a home game');
-  assert.equal(upgradeLegacyEvent(atVenue).home, null, 'without the clubs nothing says');
-  const odd = { ...legacy.events[0], extra: 1 };
-  assert.equal(upgradeLegacyEvent(odd), odd, 'only the exact legacy shapes are upgraded');
-  // A key no build of ours knows is dropped on reading a previous state (contract.mjs knownEvent), so such an event is upgraded like any other …
-  assert.deepEqual(acceptPrevious({ ...legacy, events: [odd] }, status, null, clubsById).events, [snapshot.events[0]]);
-  // … and anything else still fails the shape check.
-  const { status: gone, ...short } = legacy.events[0];
+test('previous state: a current one passes unchanged, a key too few or a bad value is refused', () => {
+  assert.deepEqual(acceptPrevious(snapshot, status).events, snapshot.events);
+  const [first] = snapshot.events;
+  const { status: gone, ...short } = first;
   assert.ok(gone);
-  assert.equal(acceptPrevious({ ...legacy, events: [short] }, status), null, 'a legacy event that lacks another key is refused');
-  assert.equal(acceptPrevious({ ...legacy, events: [{ ...legacy.events[0], id: 'x' }] }, status), null);
+  assert.equal(acceptPrevious({ ...snapshot, events: [short] }, status), null);
+  const { kind, home, ...legacy } = first;
+  assert.ok(kind);
+  assert.equal(acceptPrevious({ ...snapshot, events: [legacy] }, status), null, 'an event without kind and home is no longer upgraded');
+  assert.equal(acceptPrevious({ ...snapshot, events: [{ ...first, id: 'x' }] }, status), null);
+  // A key no build of ours knows is dropped on reading a previous state (contract.mjs knownEvent).
+  assert.deepEqual(acceptPrevious({ ...snapshot, events: [{ ...first, extra: 1 }] }, status).events, [first]);
 });
 
 test('feed: CATEGORIES carry the sports, then the kind', () => {

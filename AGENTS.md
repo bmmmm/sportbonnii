@@ -313,10 +313,6 @@ store index — run installs unsandboxed.
   tidies the title and re-derives the others on both sides — the title's kind only where it outranks the stored one, a
   cancellation only ever added, the age always replaced by the title's (a stored class the title does not give goes) —; a rule that lowers a kind or narrows
   cancel words reaches kept events when their source answers, moving `changed` once).
-  A previous state without `kind` is upgraded from the titles alone
-  (`upgradeLegacyEvent` in run.mjs), so `changed` moves once for a source
-  whose kind needs its tags or the source's `kind`; one without `home` gets
-  it from `homeGame` as in a fresh run.
 - A fallback copy is as old as its last refresh: a match moved since then
   shows its old time until `scripts/refresh-fallback.sh` runs from an address
   the source serves (not a GitHub runner; a daily scheduled task on the
