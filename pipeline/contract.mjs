@@ -5,7 +5,7 @@
 import { createHash } from 'node:crypto';
 import { instantOf, addDays } from './tz.mjs';
 import { KIND_IDS, VENUE_USES, AGE_IDS } from '../site/kinds.js';
-import { MAX_VENUES, VENUE_BOUNDS, OSM_REF, VENUE_FIELDS } from './registry.mjs';
+import { MAX_VENUES, VENUE_BOUNDS, OSM_REF, VENUE_FIELDS, canonicalJson as formatJson } from './registry.mjs';
 
 export const EVENT_KEYS = ['id', 'club', 'sports', 'kind', 'home', 'title', 'start', 'end', 'allDay', 'location', 'url', 'description', 'source', 'status'];
 /**
@@ -50,18 +50,8 @@ const DATETIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}[+-]\d{2}:\d{2}$/;
 const ID = /^[0-9a-f]{16}$/;
 const SOURCE_KEY = /^[a-z0-9]+(-[a-z0-9]+)*\/[a-z0-9]+(-[a-z0-9]+)*$/;
 
-function sortKeys(value) {
-  if (Array.isArray(value)) return value.map(sortKeys);
-  if (value && typeof value === 'object') {
-    return Object.fromEntries(Object.keys(value).sort().map((k) => [k, sortKeys(value[k])]));
-  }
-  return value;
-}
-
 /** Pretty JSON with sorted keys — status, clubs, sports and meta. */
-export function formatJson(doc) {
-  return JSON.stringify(sortKeys(doc), null, 2) + '\n';
-}
+export { formatJson };
 
 /** One event per line, keys in EVENT_KEYS order — small diffs, cheap to read. */
 export function formatEventsJson({ window, events }) {
