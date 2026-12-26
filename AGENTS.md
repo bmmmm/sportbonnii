@@ -86,114 +86,27 @@ store index — run installs unsandboxed.
   `ical` takes an event's link from an HTML description when the feed gives
   none, unwrapping Google's redirect (`google.com/url?q=`). `tec` follows
   `next_rest_url` on the source's site, with or without `www.`.
-- `pipeline/model.mjs` — raw → events.json entry: Berlin times, caps,
-  the published title (`tidyTitle`: no leading emoji with its separator, no
-  trailing DBB `, CODE (SpNr. n)` — everything read from a title reads this one),
-  `exclude` (substring, `=` for a whole title/tag), sports (tagMap →
-  keywords → club; a keyword counts at a word start, one of 8+ letters also
-  inside a compound — but for `NEVER_IN_COMPOUND` („Lesemarathon") —; a
-  multi-sport club source: title or tags, else
-  sonstiges, never the description; `ALSO_IN_COMPOUND` lets schwimm, kletter,
-  turnen and boulder count inside a compound too, „…lauf" at a word's end is a
-  run but for `LAUF_END`'s Ablauf, Verlauf …), club from aliases, ids (`uidOf`: the
-  feed's UID, or for a source with `uid` the event's link or its start and
-  title), `tidyLocation`
-  (geocoder tails go — a town named again only as a whole word, „Bonns 5."
-  keeps its „, Bonn" —; at most `MAX_LOCATION` characters, a link over
-  `MAX_URL` is dropped; a place in capitals throughout is set in title case,
-  never with a guessed ß; a word of up to three letters is a code and stays
-  unless `CAPS_SMALL`/`CAPS_SHORT` name it).
-  `eventKind`: training (a Treff only with a sport before it, „Lauftreff",
-  „Rad-Treff"; a „Fantreff" is none) > celebration veto (also board and card
-  games, a Spiele-Treff, a Besprechung) > spiel from title/tags (a compound like Heimspiel, or
-  a bare „Spiel" that is not „Spiel und Spaß" / „Spiel- und Sportfest"), else
-  the source's `kind`, else veranstaltung.
-  `ageOf(title, club)` (the optional `age`, youth classes oldest first):
-  two-year bands stored by their upper under-age number and labelled by
-  letter — u19 A-Jugend (U18/U19) … u7 G-Jugend (U6/U7, Bambini; handball's
-  „Minis", up to 8 years, are u9) —, `nachwuchs` for youth without a readable
-  class; adults — U20 and older too — and dates for everyone carry none, and
-  every doubt ends there (a date wrongly called youth leaves the opening
-  view). The title alone decides, never the tags, read with its own capitals
-  (folded, „Ü40" would be U40, „Prof. Schuler" a Schüler, and click-TT's
-  adult league „E1BL" football's E-Jugend): U-numbers (`U12`, `U-16`,
-  `U15W`, `wU14`, `MU18`, `U16II`, `U11er`; apart — „U 18" — only with the
-  capital and not before a time or after „Linie"; lowercase only tight,
-  `u14`), ranges filled in between and clamped to the bands (`U6-U14`,
-  `U21-U16` → u19, u17), click-TT's `J19…` codes, a letter bound to a youth
-  word (B-Junioren, „Jugend C", lists like „A- und B-Jugend", „C/D-Jugend";
-  apart — „F Jugend" — only before the whole word and not after
-  `LETTER_OWNER`'s „Kreisliga A", „Damen C"), handball's team codes with
-  their number (`mA1`, `wB2`, `gE3`; a bare „mA" is none, `wJB` is one),
-  „(6-10 Jahre)" (a lower end under the bands is clamped), else a youth word
-  alone — unless the title also names adults or everyone (`NOT_YOUTH_ALONE`:
-  Erwachsene, Senioren, Herren, Damen, Männer, Frauen, Familie, Eltern,
-  Mitglieder, „für alle"; that veto never touches a class or an age range)
-  or a Lizenz; compounds about adults or things are no youth word
-  (Jugendleiter, Jugendheim, Kinderbetreuung …). A pairing is read through
-  `pairingOf`, which `homeGame` reads too: in one, a youth word alone never
-  counts (an opponent is called „Jugend 07", „Kinderhaus"; a spaced dash
-  that no side decides and that stands beside a hall, a time, a group or a
-  date of the club's own is no pairing — `NO_TEAM`: „Jugendtraining - Halle
-  2" is youth — unless another side is a team, neither such a half nor a
-  group alone: „TSV Bonn - Jugend 07 Bergheim, 3. Spieltag" is none), and where
-  exactly one side names the club only that side counts, with what stands
-  outside the pairing — a label, a lead up to a colon, a league code in
-  brackets: „Telekom Baskets Bonn vs. FC Bayern München U19" is the adults'
-  game. Without a spaced separator a bare hyphen parts two names only at the
-  club's name — before the hyphen with at most its team —, the other side a
-  name and no compound of the club's („Bonner SC U15-SV Beuel 06": u15;
-  „U12-Turnier beim Bonner SC" is no pairing, its class counts), among the
-  title's first `MAX_HYPHENS`. So every caller passes the club (`normalizeEvent`, `refreshEvent`);
-  dedup reads the event's stored `age`.
-  `status` cancelled also from an un-negated cancel word in the title
-  (German — also the split verb „fällt … aus", ausgefallen, Ausfall, „kein
-  Training(sbetrieb)", the noun „Absage" at the title's start or end, not where
-  the words after it ask for one, „Absage möglich bis …" —, or cancelled/canceled/postponed — not „postponed from"). `homeGame` (games only): the title's marker (auswärts / away, then
-  Heim / home, then „Gast bei(m) …": away — home when the host named is the
-  club itself, „Fortuna Köln zu Gast beim Bonner SC"), then a pairing
-  „A - B" / „A vs. B" naming the club on one side (host first; a label before
-  or after it, „3. Spieltag - " or „ - Pokal", is no side; nothing spaced: a
-  bare hyphen at the club's name, „Bonner SC-SV Beuel 06" — not the club's own
-  compound, „BTHV-Turnier in Köln", `COMPOUND_TAIL`), then the place
-  (club venue via `venueIndex` or Bonn postcode home, other postcode away,
-  the word Bonn home), then „… in <Ort>" (a Bonn Ortsteil home — a shared
-  one like Gronau only when the club's venue or district names it —, another
-  capitalised place away, but for `NO_PLACE`: „in Runde 2", „in Präsenz"), else null.
-- `pipeline/merge.mjs` — per-source state rules (ok / unchanged on 304 /
-  partial / error / blocked / disabled, 7-day retention, drop-to-zero (0
-  events after ≥ 5 that are still in the window — dedup losers count, by the
-  status count, while a published date is there to keep), all-failed — the
-  previous events stay, each source's count says what is published, nothing
-  expires on such a run), `changed` = the last run with a new or modified event (a
-  removal alone does not count), validators kept for ok answers, and
-  cross-source dedup (own club source > platform, earlier > later). Different
-  sports (sonstiges, a club-wide date, fits any) and different explicit
-  pairings are never collapsed; team numbers, age groups and men/women
-  (`teamMarks`) remain significant even when the shared club words dominate
-  the titles — two events' `age` without a class in common are two teams
-  (`nachwuchs` fits any class: „Jugendtraining" and „Jugendtraining U14" are
-  one date), and a handball code's first letter is the side, its digit the
-  team (mC1 / wC1, mC1 / mC2) —, and two league schedules (sources of `kind` spiel) never merge
-  into each other. Nor through a third date: a calendar entry that fits two
-  teams' dates takes the place of one.
-  Three or more dates that come back under new ids with their start and
-  title unchanged are a warning (`reissued`): the mark of a feed whose UIDs
-  do not last.
-- `pipeline/run.mjs` — window (1st of last month … 1st of month +13), the
-  feeds (`site/data/ics/`, named and filled by `site/state.js`),
-  previous state (local or `$PREVIOUS_STATE_URL` — read up to three times,
-  a 404 is the first deploy —, with meta.json's `build`; the line under the
-  summary's heading names the state the run started from — and when its
-  three files are not of one run —, or the read-back that failed),
-  conditional requests, outputs. A run in which every source failed with no
+- `pipeline/model.mjs` — raw → events.json entry: Berlin times, caps, the
+  published title (`tidyTitle`; everything read from a title reads that one),
+  `exclude`, sports, club, ids, `tidyLocation`, `eventKind`, `homeGame`, the
+  cancel words (`titleCancels`) and the youth classes (`ageOf`). The rules and
+  the titles that forced them are the comments at each. Across them: the title
+  is read with its own capitals for the age classes; every doubt about an age
+  ends at adult (a date wrongly called youth leaves the opening view); every
+  caller of `ageOf` passes the club (`normalizeEvent`, `refreshEvent`), which
+  tells the sides of a pairing apart, and dedup reads the event's stored `age`.
+- `pipeline/merge.mjs` — per-source state rules (ok, unchanged, partial,
+  error, blocked, disabled; retention, drop-to-zero, all-failed, `changed`,
+  validators) and cross-source dedup — see the header and the comments at
+  `dedupe`. Three or more dates that come back under new ids with start and
+  title unchanged are a warning (`reissued`): a feed whose UIDs do not last.
+- `pipeline/run.mjs` — the ingest run (header comment: window, previous state,
+  conditional requests, outputs); the feeds (`site/data/ics/`) are named and
+  filled by `site/state.js`. A run in which every source failed with no
   previous state to keep throws before anything is written: no empty site is
-  ever deployed. The first request of a source carries the
-  previous validators only when `$BUILD_ID` (pages.yml: `github.sha`) equals
-  the previous build and the window is unchanged; a 304 keeps
-  its events. Locally (no `BUILD_ID`) every run fetches in full.
-  A previous state from another build (or none known) is classified again
-  (`refreshEvent`, see Known limits), so kept events follow today's rules.
+  ever deployed. A previous state from another build (or none known) is
+  classified again (`refreshEvent`, see Known limits), so kept events follow
+  today's rules.
 - `pipeline/contract.mjs` — the exact text form of `site/data/*.json` and
   `checkSiteData` (meta.json's `state` is held to the two files it names), plus `knownEvent` for reading a previous state a later
   build wrote (see Rollback); `pipeline/tz.mjs` — Berlin wall clock via Intl;
