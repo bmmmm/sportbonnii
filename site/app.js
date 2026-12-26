@@ -155,14 +155,10 @@ function renderAgeChips(counts) {
   if (focused) box.querySelector(`[data-age="${focused}"]`)?.focus();
 }
 
-function clubLabel(c) {
-  return c.name;
-}
-
 function renderClubField() {
   const input = $('f-club');
   const club = state.verein ? ctx.clubsById.get(state.verein) : null;
-  if (document.activeElement !== input) input.value = club ? clubLabel(club) : '';
+  if (document.activeElement !== input) input.value = club ? club.name : '';
   $('f-club-clear').hidden = !club;
   input.classList.toggle('is-set', Boolean(club));
 }
@@ -553,7 +549,7 @@ function bind() {
   $('kind-clear').addEventListener('click', () => { choose({ art: [] }); $('kind-chips').querySelector('button')?.focus(); });
 
   const club = $('f-club');
-  const byName = () => new Map(data.clubs.map((c) => [clubLabel(c).toLowerCase(), c.id]));
+  const byName = () => new Map(data.clubs.map((c) => [c.name.toLowerCase(), c.id]));
   club.addEventListener('input', () => {
     const v = club.value.trim().toLowerCase();
     if (v === '') { if (state.verein) update({ verein: '' }); return; }
@@ -688,7 +684,7 @@ async function main() {
   const list = $('club-list');
   list.replaceChildren(...data.clubs.filter((c) => c.active !== false).sort((a, b) => a.name.localeCompare(b.name, 'de')).map((c) => {
     const o = el('option');
-    o.value = clubLabel(c);
+    o.value = c.name;
     return o;
   }));
   state = parseHash(location.hash, known());

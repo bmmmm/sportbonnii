@@ -31,10 +31,8 @@ const PAGE_GRAPH = {
   'index.html': ['app.js', 'data.js', 'state.js', 'store.js', 'dates.js', 'table.js', 'calendar.js', 'clubs.js', 'map.js', 'ics.js', 'kinds.js', 'venue.js'],
 };
 const MODULES = [...new Set(Object.values(PAGE_GRAPH).flat())];
-// Shipped modules outside every page graph, until a page imports them.
-const OTHER_MODULES = [];
 const STATIC = ['index.html', '404.html', 'style.css', 'archivo.woff2', 'favicon.ico', 'robots.txt', 'sitemap.xml'];
-const SHIPPED = [...STATIC, ...MODULES, ...OTHER_MODULES];
+const SHIPPED = [...STATIC, ...MODULES];
 const NETWORK_MODULE = 'data.js';
 const ADDRESS_MODULE = 'state.js';
 const STORAGE_MODULE = 'store.js';
