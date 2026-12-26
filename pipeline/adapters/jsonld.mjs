@@ -7,7 +7,7 @@
 // datetime without zone means local time at the venue, which for this site
 // is Europe/Berlin wall clock (scalendarii pinned it to UTC).
 import { htmlToText, safeHttpUrl, singleLineText, createWarningSink, elementsOf } from '../text.mjs';
-import { BERLIN, zonedToUtc } from '../tz.mjs';
+import { BERLIN, zonedToUtc, isDay } from '../tz.mjs';
 
 const LD_JSON_TYPE = /\btype\s*=\s*["']application\/ld\+json["']/i;
 /** `text` without its <!-- … --> comments; one that never closes stays. */
@@ -49,13 +49,6 @@ const DATE_TIME_RE = /^(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?)
 const RFC_2822_RE = /^(?:[a-z]{3},\s*)?(\d{1,2})\s+([a-z]{3})\s+(\d{4})\s+(\d{2}:\d{2}(?::\d{2})?)(?:\s*(Z|UTC?|GMT|[+-]\d{2}:?\d{2}))?$/i;
 const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
 
-/** The date exists (no Feb 30 rolled into March). */
-function validDate(datePart) {
-  const [y, m, d] = datePart.split('-').map(Number);
-  const t = new Date(Date.UTC(y, m - 1, d));
-  return t.getUTCFullYear() === y && t.getUTCMonth() === m - 1 && t.getUTCDate() === d;
-}
-
 function normalizeZone(zone) {
   if (/^[+-]\d{2}$/.test(zone)) return `${zone}:00`;
   if (/^[+-]\d{4}$/.test(zone)) return `${zone.slice(0, 3)}:${zone.slice(3)}`;
@@ -77,9 +70,9 @@ function parts(s) {
 export function parseDateValue(value) {
   if (typeof value !== 'string' || !value.trim()) return null;
   const s = value.trim();
-  if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return validDate(s) ? { allDay: true, date: s } : null;
+  if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return isDay(s) ? { allDay: true, date: s } : null;
   const p = parts(s);
-  if (!p || !validDate(p.datePart)) return null;
+  if (!p || !isDay(p.datePart)) return null;
   if (p.zone === undefined) {
     const [year, month, day] = p.datePart.split('-').map(Number);
     const [hour, minute, second = 0] = p.timePart.split(':').map((x) => Math.floor(Number(x)));

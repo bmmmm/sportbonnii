@@ -21,6 +21,7 @@ import { fileURLToPath } from 'node:url';
 import { ADAPTER_TYPES } from './adapters/index.mjs';
 import { KIND_IDS, VENUE_USES } from '../site/kinds.js';
 import { renderOverview } from './overview.mjs';
+import { isDay } from './tz.mjs';
 
 export const DISTRICTS = ['Bonn', 'Bad Godesberg', 'Beuel', 'Hardtberg'];
 export const SLUG = /^[a-z0-9]+(-[a-z0-9]+)*$/;
@@ -36,7 +37,6 @@ const SOURCE_FIELDS = new Set(['id', 'type', 'url', 'enabled', 'note', 'sports',
 export const FALLBACK_TYPES = ['ical'];
 /** Where a source's fallback copy lies, relative to the registry directory. */
 export const fallbackPath = (ownerId, sourceId) => `fallback/${ownerId}/${sourceId}.ics`;
-const isDay = (v) => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) && Number.isFinite(Date.parse(v)) && new Date(v).toISOString().slice(0, 10) === v;
 /** What a source's `uid` may name: where an event's identity comes from when the feed's own UIDs do not last (model.mjs `uidOf`). */
 export const UID_FROM = ['link', 'start-title'];
 const SPORT_FIELDS = new Set(['id', 'label', 'emoji', 'colour', 'keywords']);

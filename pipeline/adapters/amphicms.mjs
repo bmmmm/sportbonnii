@@ -18,9 +18,8 @@
 // The API has no per-event link; `params.page`, the calendar page on the same
 // site, is every event's link.
 import { htmlToText, safeHttpUrl, singleLineText, createWarningSink, MAX_MARKUP } from '../text.mjs';
-import { zonedToUtc, addDays, BERLIN } from '../tz.mjs';
+import { zonedToUtc, addDays, isDay, BERLIN } from '../tz.mjs';
 
-const DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
 const LOCAL = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2}))?$/;
 
 /** The source URL with the fetch window as start/end (Berlin dates, `to` exclusive). */
@@ -32,13 +31,9 @@ export function requestUrl(sourceUrl, window) {
   return u.toString();
 }
 
-/** A real calendar date: "2026-13-45" is none (Date.UTC would roll it over). */
-const realDate = (y, mo, d) => new Date(Date.UTC(y, mo - 1, d)).toISOString().slice(0, 10) === `${y}-${String(mo).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
-const isDate = (s) => { const m = DATE.exec(s); return !!m && realDate(+m[1], +m[2], +m[3]); };
-
 function wallMs(s) {
   const m = LOCAL.exec(s);
-  if (!m || !realDate(+m[1], +m[2], +m[3]) || +m[4] > 23 || +m[5] > 59) return null;
+  if (!m || !isDay(`${m[1]}-${m[2]}-${m[3]}`) || +m[4] > 23 || +m[5] > 59) return null;
   return zonedToUtc({ year: +m[1], month: +m[2], day: +m[3], hour: +m[4], minute: +m[5], second: +(m[6] ?? 0) });
 }
 
@@ -79,8 +74,8 @@ export function parseAmphiCalendar(body, pageUrl = null) {
     if (!title || !start) { warnings.push('skipped an item without title or start'); continue; }
     const description = descriptionOf(item);
     const common = { uid: `${start}|${title}`, recurrenceId: '', title, description, location: placeOf(description), url: pageUrl, status: 'confirmed', tags: [] };
-    if (isDate(start)) {
-      events.push({ ...common, allDay: true, startDate: start, endDate: isDate(end) && end > start ? end : null });
+    if (isDay(start)) {
+      events.push({ ...common, allDay: true, startDate: start, endDate: isDay(end) && end > start ? end : null });
       continue;
     }
     const startMs = wallMs(start);

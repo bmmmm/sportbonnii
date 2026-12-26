@@ -3,7 +3,7 @@
 // The overview gives dates only: one-day entries explicitly have an unknown
 // time; multi-day tours use an exclusive date end. Never invent an hour.
 import { htmlToText, decodeEntities, tagsOf } from '../text.mjs';
-import { addDays } from '../tz.mjs';
+import { addDays, isDay } from '../tz.mjs';
 
 export const CONDITIONAL = true;
 export const MAX_EVENTS = 500;
@@ -12,8 +12,7 @@ function dateValue(text) {
   const m = /^(\d{2})\.(\d{2})\.(\d{4})$/.exec(text);
   if (!m) return null;
   const iso = `${m[3]}-${m[2]}-${m[1]}`;
-  const time = Date.parse(iso);
-  return Number.isFinite(time) && new Date(time).toISOString().slice(0, 10) === iso ? iso : null;
+  return isDay(iso) ? iso : null;
 }
 
 // The overview is read tag by tag (text.mjs): a pattern that spans the page walks it once per opening tag, and the

@@ -27,7 +27,7 @@
 // reports; clubMeetings and clubInfoDisplay are open. Nothing here reads a
 // person's name.
 import { elementsOf, singleLineText, decodeEntities, stripTags, createWarningSink } from '../text.mjs';
-import { zonedToUtc, addDays } from '../tz.mjs';
+import { zonedToUtc, addDays, isDay } from '../tz.mjs';
 
 /** A league match of four to six singles and doubles: the portal names no end. */
 export const MATCH_MS = 3 * 3_600_000;
@@ -125,7 +125,7 @@ export function parseMeetings(html, pageUrl = null) {
     if (!home || !guest) continue;
     if (!day) { warnings.push(`skipped "${home} vs ${guest}": no date above it`); continue; }
     const iso = `${String(day.year).padStart(4, '0')}-${String(day.month).padStart(2, '0')}-${String(day.day).padStart(2, '0')}`;
-    if (new Date(Date.UTC(day.year, day.month - 1, day.day)).toISOString().slice(0, 10) !== iso) { warnings.push(`skipped "${home} vs ${guest}": unreadable date ${cell('Datum')}`); continue; }
+    if (!isDay(iso)) { warnings.push(`skipped "${home} vs ${guest}": unreadable date ${cell('Datum')}`); continue; }
     const title = league ? `${home} vs ${guest} (${league})` : `${home} vs ${guest}`;
     const link = col.Ort === -1 ? null : /club=(\d{1,9})/.exec(cells[col.Ort].body.slice(0, 2000));
     const number = /\((\d{1,2})\)/.exec(cell('Ort'));

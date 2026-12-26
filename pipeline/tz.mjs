@@ -81,6 +81,12 @@ export function berlinMidnight(date) {
   return zonedToUtc({ year, month, day }, BERLIN);
 }
 
+/** True when 'YYYY-MM-DD' names a real calendar day ("2026-02-30" and "2026-13-01" do not). */
+export function isDay(date) {
+  const t = Date.parse(date);
+  return /^\d{4}-\d{2}-\d{2}$/.test(date) && Number.isFinite(t) && new Date(t).toISOString().slice(0, 10) === date;
+}
+
 /** 'YYYY-MM-DD' plus `n` calendar days. */
 export function addDays(date, n) {
   const [y, m, d] = date.split('-').map(Number);
