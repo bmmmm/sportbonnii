@@ -68,6 +68,17 @@ function renderHeader() {
 
 // --- filters -------------------------------------------------------------------
 
+/** A toggle chip with its count; `name` is what a screen reader calls it. Empty and not pressed reads as such. */
+function chip(className, { pressed, n, name }, ...content) {
+  const b = el('button', className);
+  b.type = 'button';
+  b.setAttribute('aria-pressed', String(pressed));
+  if (!n && !pressed) b.classList.add('is-empty');
+  b.append(...content, el('span', 'count', String(n)));
+  b.setAttribute('aria-label', `${name}, ${n} ${n === 1 ? 'Termin' : 'Termine'}`);
+  return b;
+}
+
 function renderChips(counts) {
   const box = $('sport-chips');
   const chips = [];
@@ -77,14 +88,9 @@ function renderChips(counts) {
     const n = counts.get(s.id) ?? 0;
     // Sports without dates under the current filters fold away behind one button.
     if (!n && !pressed && !ui.allChips) { hidden++; continue; }
-    const b = el('button', 'chip');
-    b.type = 'button';
+    const b = chip('chip', { pressed, n, name: s.label }, el('span', 'emoji', s.emoji), el('span', 'chip-label', s.label));
     b.dataset.sport = s.id;
-    b.setAttribute('aria-pressed', String(pressed));
     b.style.setProperty('--sport', s.colour);
-    if (!n && !pressed) b.classList.add('is-empty');
-    b.append(el('span', 'emoji', s.emoji), el('span', 'chip-label', s.label), el('span', 'count', String(n)));
-    b.setAttribute('aria-label', `${s.label}, ${n} ${n === 1 ? 'Termin' : 'Termine'}`);
     chips.push(b);
   }
   const zero = data.sports.filter((s) => !(counts.get(s.id) ?? 0) && !state.sport.includes(s.id)).length;
@@ -109,13 +115,8 @@ function renderKindChips(counts) {
   const chips = KINDS.map((k) => {
     const pressed = state.art.includes(k.id);
     const n = counts.get(k.id) ?? 0;
-    const b = el('button', `chip chip-kind chip-${k.id}`);
-    b.type = 'button';
+    const b = chip(`chip chip-kind chip-${k.id}`, { pressed, n, name: k.label }, el('span', 'emoji', k.emoji), el('span', 'chip-label', k.label));
     b.dataset.kind = k.id;
-    b.setAttribute('aria-pressed', String(pressed));
-    if (!n && !pressed) b.classList.add('is-empty');
-    b.append(el('span', 'emoji', k.emoji), el('span', 'chip-label', k.label), el('span', 'count', String(n)));
-    b.setAttribute('aria-label', `${k.label}, ${n} ${n === 1 ? 'Termin' : 'Termine'}`);
     return b;
   });
   const focused = box.contains(document.activeElement) ? document.activeElement.dataset.kind : null;
@@ -139,15 +140,10 @@ function renderAgeChips(counts) {
     const pressed = state.klasse.includes(a.id);
     const n = counts.get(a.id) ?? 0;
     const named = a.id !== 'nachwuchs';
-    const b = el('button', 'chip chip-kind chip-age');
-    b.type = 'button';
+    const content = [el('span', 'chip-label', named ? a.label : 'Ohne Klasse')];
+    if (named) content.push(el('span', 'chip-sub', a.short));
+    const b = chip('chip chip-kind chip-age', { pressed, n, name: named ? `${a.label} (${a.short})` : a.label }, ...content);
     b.dataset.age = a.id;
-    b.setAttribute('aria-pressed', String(pressed));
-    if (!n && !pressed) b.classList.add('is-empty');
-    b.append(el('span', 'chip-label', named ? a.label : 'Ohne Klasse'));
-    if (named) b.append(el('span', 'chip-sub', a.short));
-    b.append(el('span', 'count', String(n)));
-    b.setAttribute('aria-label', `${named ? `${a.label} (${a.short})` : a.label}, ${n} ${n === 1 ? 'Termin' : 'Termine'}`);
     return b;
   });
   const focused = box.contains(document.activeElement) ? document.activeElement.dataset.age : null;
