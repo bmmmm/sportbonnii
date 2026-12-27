@@ -25,7 +25,7 @@
 import { mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { loadRegistry, REGISTRY_DIR, fallbackPath } from './registry.mjs';
+import { loadRegistry, REGISTRY_DIR } from './registry.mjs';
 import { loadAdapter } from './adapters/index.mjs';
 import { createNet, NetError } from './net.mjs';
 import { buildContext, normalizeEvent, eventId, eventKind, homeGame, titleCancels, tidyTitle, excludedEvent, sourceTiming, ageOf } from './model.mjs';
@@ -266,7 +266,6 @@ export async function run(opts = {}) {
   const tasks = [];
   const results = new Map();
   const warnings = [];
-  const fallbacks = new Map(); // source key → the error its fallback copy stood in for
   for (const { owner, kind } of owners) {
     for (const source of owner.sources) {
       const key = `${owner.id}/${source.id}`;
@@ -282,9 +281,8 @@ export async function run(opts = {}) {
     const box = { validators: null };
     let conditional = false;
     let r;
-    let adapter;
     try {
-      adapter = await loadAdapter(source.type);
+      const adapter = await loadAdapter(source.type);
       conditional = adapter.CONDITIONAL === true;
       // Ask conditionally only where a 304 can stand for the whole source: a
       // single-request adapter, validators from the last ok answer, and a
@@ -303,25 +301,9 @@ export async function run(opts = {}) {
         return;
       }
       const blocked = e instanceof NetError && e.kind === 'blocked';
-      // A source that does not answer this runner (live 2026-11: mytischtennis.de refused GitHub's addresses with 429)
-      // is read from its copy in the registry. The copy is the answer of another day, so the run says so (health.mjs).
-      r = null;
-      if (!blocked && adapter && source.fallback) {
-        try {
-          const body = await readFile(join(registryDir, fallbackPath(owner.id, source.id)), 'utf8');
-          r = await adapter.fetchEvents(source, { window, today, get: async () => ({ body }) });
-          fallbacks.set(key, e.message);
-          log(`${key}: error — ${e.message} — the fallback copy of ${source.fallback} is used`);
-        } catch (inner) {
-          r = null;
-          log(`${key}: the fallback copy could not be used (${inner.message})`);
-        }
-      }
-      if (!r) {
-        results.set(key, { state: blocked ? 'blocked' : 'error', events: [], error: e.message });
-        log(`${key}: ${blocked ? 'blocked' : 'error'} — ${e.message}`);
-        return;
-      }
+      results.set(key, { state: blocked ? 'blocked' : 'error', events: [], error: e.message });
+      log(`${key}: ${blocked ? 'blocked' : 'error'} — ${e.message}`);
+      return;
     }
     const { events, warnings: sink } = normalizeAll(r, { owner, kind, source, ctx, window });
     for (const w of sink) warnings.push(`${key}: ${w}`);
@@ -343,7 +325,7 @@ export async function run(opts = {}) {
 
   // The health warnings have their own section below; what is named here is what the run itself dropped or skipped.
   const notes = [...warnings];
-  const health = sourceWarnings({ registry, events: merged.events, status: merged.status, today, fallbacks });
+  const health = sourceWarnings({ registry, events: merged.events, status: merged.status, today });
   warnings.push(...health.map((w) => `${w.source}: ${w.message}`));
   await writeOutputs({ outDir, registry, window, events: merged.events, status: merged.status, now, build, health });
   const summary = summarize({ results, merged, previous, order, started }) + (health.length ? '\n\n### Kalender prüfen\n\n' + health.map((w) => `- ${w.source}: ${w.message}`).join('\n') : '')

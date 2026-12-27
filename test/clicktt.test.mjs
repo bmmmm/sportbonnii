@@ -34,7 +34,6 @@ test('clicktt: the registry reads both table-tennis schedules from the federatio
     assert.ok(clubIdOf(s.url), s.url);
     assert.equal(s.uid, 'start-title', 'the portal names no id: the ids are start and title');
     assert.equal(s.kind, 'spiel');
-    assert.equal(s.fallback, undefined);
   }
   assert.ok(!registry.clubs.some((c) => c.sources.some((s) => /mytischtennis/.test(s.url))));
 });

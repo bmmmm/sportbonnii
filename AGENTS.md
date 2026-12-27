@@ -17,8 +17,6 @@ pnpm run serve            # python3 scripts/serve.py 8765 site → http://127.0.
 pnpm run gate:browser     # headless Chrome over CDP on the fixture snapshot — local, unsandboxed
 pnpm run detect <url>     # prints a registry source entry for any club URL — unsandboxed
 pnpm run registry:fmt     # rewrite registry/**/*.json canonically, validate, regenerate docs/vereine.md
-pnpm run fallback         # refresh the fallback copies the registry names (or `<owner>/<source>`) — unsandboxed
-scripts/refresh-fallback.sh   # the same on a clean main, then test, commit and push (`--dry-run`: no commit) — unsandboxed
 ```
 
 pnpm only (preinstall guard); `pnpm add <pkg>@latest`; the 3-day release
@@ -115,21 +113,7 @@ store index — run installs unsandboxed.
   with the intake).
 - `pipeline/health.mjs` — advisory empty/ending schedule and `reviewAfter`
   warnings, recalculated on every run (including 304), in meta.json and the
-  CI summary; the club directory shows them beside the source. A source read
-  from its fallback copy gets `fallback` instead, with the copy's day.
-- `pipeline/fallback.mjs` + `registry/fallback/<owner>/<source>.ics` — the
-  answer of a source that refuses the build's address, kept in the registry
-  (`fallback`: the day it last agreed with the source; iCal sources only). The run asks the
-  source first and reads the copy only when that fails — never for a blocked
-  address; the source's state is then ok, and the warning says which day is
-  shown. The validator refuses a `fallback` without its file and a file
-  without its source. `pnpm run fallback` writes both, and nothing when the
-  answer holds no date in the window; dates equal to the copy's leave the
-  file alone and move only the day. `scripts/refresh-fallback.sh` is the
-  scheduled form: fast-forward main from every remote, refresh, and when the
-  registry changed (once a day: the day) test, commit and push; no force, no
-  merge, and no start from a main that holds a commit no remote has (the
-  push would publish it).
+  CI summary; the club directory shows them beside the source.
 - `site/` — shipped byte for byte: `index.html`, `404.html`, `style.css`,
   `app.js` (wiring), `data.js` (the only `fetch`), `state.js` (hash codec,
   filters, chip counts, the feed set and `subscription`, `alsoInBonn`, sole `history` writer; the search via `clipQuery` —
@@ -226,16 +210,6 @@ store index — run installs unsandboxed.
   tidies the title and re-derives the others on both sides — the title's kind only where it outranks the stored one, a
   cancellation only ever added, the age always replaced by the title's (a stored class the title does not give goes) —; a rule that lowers a kind or narrows
   cancel words reaches kept events when their source answers, moving `changed` once).
-- A fallback copy is as old as its last refresh: a match moved since then
-  shows its old time until `scripts/refresh-fallback.sh` runs from an address
-  the source serves (not a GitHub runner; a daily scheduled task on the
-  maintainer's machine does it). The day beside the source is the day of
-  the last refresh that reached the source, whether or not a date had moved.
-  No source names a copy today: mytischtennis.de, the reason for them,
-  answered the Pages runner with 429 from 2026-11-04 and on 2026-11-30 the
-  refreshing machine too (a verification page after a dozen requests), so
-  the two `spiele-tischtennis` sources read click-TT instead. A feed that
-  issues new UIDs and stamps per request is compared without them.
 - An event's id (`sha256(source, uid, recurrenceId)`) must survive a
   re-fetch: `changed` and the UIDs of our own feeds are made from it. A feed
   whose UIDs do not last gets `uid` in the registry (live 2026-11-30: FuPa

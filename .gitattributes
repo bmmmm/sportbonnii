@@ -1,5 +1,3 @@
 * text=auto eol=lf
 # captured upstream payloads and pinned outputs stay byte-exact (CRLF in .ics)
 test/fixtures/** -text
-# a fallback copy is the source's answer, byte for byte
-registry/fallback/** -text
